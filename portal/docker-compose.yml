@@ -1,0 +1,31 @@
+# Телефон как микрофон. Порт наружу не публикуется: Caddy обращается к контейнеру по имени в общей сети.
+services:
+  mic-portal:
+    build: .
+    image: mic-portal:latest
+    container_name: mic-portal
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+      ADMIN_LOGIN: ${ADMIN_LOGIN:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?задайте ADMIN_PASSWORD в файле .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-1}
+      ICE_SERVERS: ${ICE_SERVERS:-[]}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-1024}
+    volumes:
+      - mic-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  mic-data:
+
+networks:
+  default:
+    name: mic-net
