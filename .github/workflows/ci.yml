@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Тесты API портала
+        working-directory: portal
+        run: |
+          npm ci --omit=dev
+          node test/smoke.js
+      - name: Синтаксис скриптов и сборка мастера
+        run: |
+          node installer/build.js "$RUNNER_TEMP/mic-portal-installer.html"
+          test -s "$RUNNER_TEMP/mic-portal-installer.html"
+          bash -n installer/uninstall.sh.tpl
+      - name: Сборка Docker-образа (без публикации)
+        run: docker build -t mic-portal:test portal
+
+  image:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: portal
+          push: true
+          tags: |
+            ghcr.io/arslanov-studio/mic-phone-pc:latest
+            ghcr.io/arslanov-studio/mic-phone-pc:${{ github.sha }}
+
+  pages:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Сборка мастера установки
+        run: |
+          mkdir _site
+          node installer/build.js _site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
