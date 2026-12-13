@@ -257,7 +257,7 @@ async def asset(r):
 async def cacert(r):
  f=DATA/'ca.crt'
  if not f.is_file() or f.is_symlink() or f.stat().st_size>20000: raise web.HTTPNotFound()
- return web.Response(body=f.read_bytes(),content_type='application/x-x509-ca-cert',headers={'Content-Disposition':'attachment; filename="screenmic-ca.crt"'})
+ return web.Response(body=f.read_bytes(),content_type='application/x-x509-ca-cert')
 async def health(r): DB.execute('SELECT 1'); return web.json_response({'ok':True,'version':'0.1.0','active':sum(l['expires']>now() for l in LEASES.values()),'maintenance':(DATA/'maintenance').exists()})
 def bootstrap(e,p,reset=False):
  e=email(e); validpw(p,True); existing=DB.execute("SELECT id FROM users WHERE role='admin'").fetchone()
