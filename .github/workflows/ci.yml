@@ -43,9 +43,14 @@ jobs:
       - name: Проверка Docker-образа (без публикации)
         run: |
           docker build -t screenmic-check portal
-          docker run -d --name sm -p 3000:3000 screenmic-check
-          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:3000/healthz && break || sleep 2; done
-          curl -fsS http://127.0.0.1:3000/healthz
+          docker volume create sm-data
+          docker run --rm -v sm-data:/data -u 0 screenmic-check chown 10001:10001 /data
+          echo 'Check-Pass-2026-xyz' | docker run --rm -i -v sm-data:/data -e ADMIN_EMAIL=admin@example.com screenmic-check python server.py init
+          docker run -d --name sm -v sm-data:/data -p 3000:3000 screenmic-check
+          ok=0
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:3000/healthz && ok=1 && break || sleep 2; done
+          docker logs sm
+          test "$ok" = 1
       - uses: actions/upload-artifact@v4
         with:
           name: installer
