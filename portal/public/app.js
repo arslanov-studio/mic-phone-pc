@@ -1,720 +1,84 @@
 'use strict';
-/* Телефон как микрофон: страницы портала. Все адреса относительные, поэтому портал работает и на корне, и за префиксом /mic/. */
-(function () {
-  const $ = (s, r = document) => r.querySelector(s);
-  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const fmtDate = (ms) => new Date(ms).toLocaleDateString('ru-RU');
-  const fmtSize = (b) => b >= 1048576 ? (b / 1048576).toFixed(1) + ' МБ' : Math.max(1, Math.round(b / 1024)) + ' КБ';
-  const mmss = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
-  const app = $('#app');
-  const LABEL = { pending: 'Ожидает', active: 'Активен', expired: 'Истёк', blocked: 'Заблокирован' };
-  const ERR = {
-    'no-session': 'Такого сеанса нет. Проверьте код или создайте новый на компьютере.',
-    'expired': 'Код истёк. Создайте новый сеанс на компьютере.',
-    'too-many': 'Слишком много попыток. Подождите 10 минут.',
-  };
+const $=id=>document.getElementById(id), root=$('app'), q=new URLSearchParams(location.search), fragment=location.hash.slice(1);if(fragment)history.replaceState(null,'',location.pathname+location.search);
+const icons={screen:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>',phone:'<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/>',sound:'<path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',record:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',pause:'<path d="M9 5v14m6-14v14"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',play:'<path d="m8 5 12 7-12 7z"/>',file:'<path d="M5 3h10l4 4v14H5zM14 3v5h5M8 13h8m-8 4h8"/>',link:'<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3m3 5a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',moon:'<path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z"/>',shield:'<path d="m12 2 8 3v7c0 5-8 10-8 10S4 17 4 12V5zM8 12l3 3 5-6"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>'};const icon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${icons[k]||''}</svg>`;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let me, toastTimer, theme=localStorage.getItem('sm-theme')||'system';
+function setTheme(){let actual=theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):theme;document.documentElement.dataset.theme=actual;$('theme').innerHTML=icon(actual==='dark'?'sun':'moon');$('theme').title='Тема: '+theme}
+$('theme').onclick=()=>{theme=theme==='system'?'dark':theme==='dark'?'light':'system';localStorage.setItem('sm-theme',theme);setTheme()};matchMedia('(prefers-color-scheme: dark)').addEventListener('change',setTheme);setTheme();
+function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4500)}
+async function api(action,data){let r=await fetch('api/'+action,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let d=await r.json();if(!r.ok)throw Object.assign(Error(d.error||'Ошибка сервера'),{status:r.status});return d}
+const fmt=s=>[Math.floor(s/3600),Math.floor(s/60)%60,Math.floor(s)%60].map(n=>String(Math.max(0,n)).padStart(2,'0')).join(':');const size=n=>n>=1073741824?(n/1073741824).toFixed(2)+' ГБ':(n/1048576).toFixed(1)+' МБ';const date=n=>n?new Date(n*1000).toLocaleString('ru-RU',{timeZone:me?.timezone||undefined}):'—';
+function bind(id,fn){$(id).onclick=async e=>{try{await fn(e)}catch(err){toast(err.message||String(err))}}}
+function auth(register=false){root.innerHTML=`<section class="auth card"><div class="eyebrow">${register?'Создать аккаунт':'Личная студия'}</div><h1>${register?'Регистрация':'Вход в студию'}</h1><p class="muted">${register?'Доступ предоставляется администратором или по приглашению.':'Записывайте экран и голос. Ваши файлы остаются у вас.'}</p><form id="auth"><label class="field">Электронная почта<input id="email" type="email" autocomplete="email" required placeholder="name@example.com"></label><label class="field">Пароль<input id="password" type="password" required autocomplete="${register?'new-password':'current-password'}"></label>${register?'<label class="field">Повторите пароль<input id="password2" type="password" autocomplete="new-password" required></label>':''}<button class="primary" type="submit">${register?'Создать аккаунт':'Войти'}</button><p id="authError" class="error" role="alert"></p></form><div class="row"><a href="${register?'./':'?register=1'}">${register?'Уже есть аккаунт? Войти':'Создать аккаунт'}</a><a href="?phone=1">Подключить телефон</a></div></section>`;$('auth').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';const b=e.target.querySelector('button');b.disabled=true;try{let password=$('password').value;if(register&&password!==$('password2').value)throw Error('Пароли не совпадают');let d=await api(register?'register':'login',{email:$('email').value,password,...(register?{invite:fragment}:{})});if(register){auth(false);toast(d.status==='active'?'Аккаунт создан. Войдите.':'Заявка отправлена. Дождитесь одобрения.')}else location.href='./'}catch(err){$('authError').textContent=err.message}finally{b.disabled=false}}}
+let ws, peer, room, iceServers=[], phoneStream, remoteStream, pendingIce=[], remoteReady=false, reconnectTimer, socketTimer, role='pc', phoneSecret='', wantedMic=true, negotiating=false, signalChain=Promise.resolve(), generation=0;
+function signal(d){if(ws?.readyState===1)ws.send(JSON.stringify(d))}
+function disconnectPeer(){if(backupChannel){backupChannel.close();backupChannel=null;backupSend=null;backupReceive=null}if(peer){peer.onconnectionstatechange=null;peer.ontrack=null;peer.close();peer=null}remoteReady=false;pendingIce=[];remoteStream=null;negotiating=false}
+function connected(ok){if(role==='pc'&&$('phoneStatus')){$('phoneStatus').textContent=ok?'Микрофон подключён':'Нет аудиосоединения';$('phoneStatus').className=ok?'good':'muted';if(!ok&&state==='recording'&&sources.phone)pauseRecord('Потеря связи с телефоном');if(ok&&remoteStream){attachRemote();if($('monitor').checked)monitor(true)}}else if($('connection')){$('connection').textContent=ok?'Соединение установлено':'Ожидание соединения';$('connection').className=ok?'tag good':'tag'}}
+function newPeer(){disconnectPeer();const p=new RTCPeerConnection({iceServers});peer=p;p.ondatachannel=e=>{if(role==='phone'&&e.channel.label==='screenmic-backup')setupBackupChannel(e.channel)};p.onicecandidate=e=>{if(e.candidate&&p===peer){const candidate=e.candidate.toJSON();if(p._descriptionSent)signal({type:'ice',candidate,neg:p._neg});else (p._ice??=[]).push(candidate)}};p.onconnectionstatechange=()=>{if(p!==peer)return;let ok=p.connectionState==='connected';connected(ok);if(['failed','disconnected'].includes(p.connectionState)){clearTimeout(reconnectTimer);reconnectTimer=setTimeout(()=>{if(peer===p&&p.connectionState!=='connected'){if(role==='pc')offer().catch(e=>toast(e.message));else signal({type:'hello'})}},2500)}};p.ontrack=e=>{if(p!==peer)return;remoteStream=new MediaStream([e.track]);e.track.onended=()=>connected(false);e.track.onmute=()=>connected(false);e.track.onunmute=()=>connected(p.connectionState==='connected');connected(p.connectionState==='connected')};return p}
+async function offer(){if(role!=='pc'||negotiating||ws?.readyState!==1)return;negotiating=true;try{const p=newPeer();negotiating=true;p._neg=crypto.randomUUID();p.addTransceiver('audio',{direction:'recvonly'});setupBackupChannel(p.createDataChannel('screenmic-backup',{ordered:true}));await p.setLocalDescription(await p.createOffer());if(p===peer){signal({type:'offer',sdp:p.localDescription.sdp,neg:p._neg});p._descriptionSent=true;for(let candidate of p._ice||[])signal({type:'ice',candidate,neg:p._neg})}}finally{negotiating=false}}
+async function flushIce(){for(let c of pendingIce.splice(0))try{await peer.addIceCandidate(c)}catch(e){console.warn('ICE rejected')}}
+function connectSocket(){const g=++generation;clearTimeout(socketTimer);if(ws){ws.onclose=null;ws.close()}let url=new URL('ws',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';url.search='';url.hash='';ws=new WebSocket(url);ws.onopen=()=>signal({role,room,phone:phoneSecret});ws.onmessage=e=>{signalChain=signalChain.then(async()=>{if(g!==generation)return;const d=JSON.parse(e.data);if(d.type==='ready'||d.type==='peer'){if(role==='pc'&&(d.peer||d.type==='peer')){await offer();broadcast()}else if(role==='phone'&&phoneStream&&d.type==='ready'){signal({type:'mic',enabled:wantedMic});if(!d.peer)signal({type:'hello'})}}else if(d.type==='offer'&&role==='phone'){if(!phoneStream)return;const p=newPeer();p._neg=d.neg;await p.setRemoteDescription({type:'offer',sdp:d.sdp});remoteReady=true;const sender=p.getTransceivers().find(t=>t.receiver.track.kind==='audio');await sender.sender.replaceTrack(phoneStream.getAudioTracks()[0]);sender.direction='sendonly';await p.setLocalDescription(await p.createAnswer());signal({type:'answer',sdp:p.localDescription.sdp,neg:p._neg});p._descriptionSent=true;for(let candidate of p._ice||[])signal({type:'ice',candidate,neg:p._neg});await flushIce()}else if(d.type==='answer'&&role==='pc'&&peer&&d.neg===peer._neg){await peer.setRemoteDescription({type:'answer',sdp:d.sdp});remoteReady=true;await flushIce()}else if(d.type==='ice'&&d.candidate&&peer&&d.neg===peer._neg){if(peer&&remoteReady){try{await peer.addIceCandidate(d.candidate)}catch{}}else pendingIce.push(d.candidate)}else if(d.type==='lost'){connected(false)}else if(d.type==='mic'&&role==='pc'){phoneEnabled=d.enabled;if(!d.enabled&&state==='recording'&&sources.phone)pauseRecord('Телефон выключил микрофон');}else if(d.type==='state'&&role==='phone')phoneState(d);else if(d.type==='command'&&role==='pc'){if(d.command==='pause')pauseRecord();if(d.command==='resume')resumeRecord();if(d.command==='stop')stopRecord()}}).catch(e=>toast('Соединение: '+e.message))};ws.onclose=e=>{if(g!==generation)return;connected(false);if(e.code===4001){if(role==='phone'){backupStateChain=backupStateChain.then(()=>backupState('finished')).finally(()=>{rawPhone?.getTracks().forEach(t=>t.stop());phoneStream?.getTracks().forEach(t=>t.stop());wakeLock?.release().catch(()=>{})})}toast('Сеанс завершён');return}socketTimer=setTimeout(connectSocket,2500)};ws.onerror=()=>{}}
+let phoneEnabled=true;
+let ctx, analyser, waveNode, meterRAF, lastSound=0, remoteNode, mix, monitorNode, displayStream, pcStream;
+function audioContext(){if(!ctx||ctx.state==='closed')ctx=new AudioContext();ctx.resume().catch(()=>{});return ctx}
+function wave(stream){if(!stream?.getAudioTracks().length)return;const c=audioContext();analyser=c.createAnalyser();analyser.fftSize=1024;try{waveNode?.disconnect()}catch{}waveNode=c.createMediaStreamSource(stream);waveNode.connect(analyser);drawWave()}
+function drawWave(){cancelAnimationFrame(meterRAF);let data=new Float32Array(analyser.fftSize);lastSound=performance.now();function draw(){const canvas=$('wave');if(!canvas||!analyser)return;const w=canvas.clientWidth,h=canvas.clientHeight,dpr=devicePixelRatio;if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}let c=canvas.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);analyser.getFloatTimeDomainData(data);let rms=Math.sqrt(data.reduce((s,n)=>s+n*n,0)/data.length),peak=Math.max(...data.map(Math.abs));if(rms>.005)lastSound=performance.now();c.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--line');c.beginPath();c.moveTo(0,h/2);c.lineTo(w,h/2);c.stroke();c.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--accent');c.lineWidth=1.8;c.beginPath();data.forEach((v,i)=>{let x=i*w/(data.length-1),y=h/2-v*h*.47;i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke();$('level').style.width=Math.min(100,rms*350)+'%';$('levelText').textContent=peak>.98?'Перегрузка':performance.now()-lastSound>10000?'Тишина более 10 секунд':rms>.005?'Сигнал поступает':'Ожидание звука';meterRAF=requestAnimationFrame(draw)}draw()}
+function attachRemote(){if(!remoteStream)return;wave(remoteStream);if(mix&&sources.phone){try{remoteNode?.disconnect()}catch{}remoteNode=audioContext().createMediaStreamSource(remoteStream);remoteNode.connect(mix)}}
+function monitor(on){try{monitorNode?.disconnect()}catch{}if(on&&remoteStream){monitorNode=audioContext().createMediaStreamSource(remoteStream);monitorNode.connect(ctx.destination)}}
+function source(id,k,title,sub,checked=false){return `<label class="source"><span>${icon(k)}<span><b>${title}</b><small>${sub}</small></span></span><input type="checkbox" class="switch" id="${id}" ${checked?'checked':''}></label>`}
+function studio(){root.innerHTML=`<div class="heading"><div><div class="eyebrow">Рабочее пространство / Запись</div><h1>Ваша студия</h1><p class="muted">Подключите звук, выберите экран и сохраните запись на компьютер.</p></div><div class="row"><span class="tag good"><i class="dot"></i> ${me.until?'До '+date(me.until).split(',')[0]:'Доступ активен'}</span>${me.role==='admin'?'<a href="?admin=1">Администрирование</a>':''}<a href="?help=1">Помощь</a></div></div><div class="grid"><section class="stack"><article class="card"><div class="cardhead"><h2>Запись</h2><div class="row"><span id="recStatus" class="tag"><i class="dot"></i> Готовность</span><button id="compact" class="quiet" aria-pressed="false">Компактно</button></div></div><div class="preview"><div class="empty" id="empty">${icon('screen')}<h3>Экран пока не выбран</h3><p>Выберите файл, затем начните захват.</p></div><video id="preview" autoplay muted playsinline hidden></video></div><div class="timebar"><div><div class="timer" id="timer">00:00:00</div><small id="remaining">Лимит ${me.minutes} мин</small></div><div class="fileinfo"><b id="bytes">0 МБ</b><small> · локально</small></div></div><div class="controls"><button id="start" class="primary">${icon('record')} Начать запись</button><button id="pause" disabled>${icon('pause')} Пауза</button><button id="stop" disabled>${icon('stop')} Стоп</button></div><div id="recordMessage" class="notice" role="status">Сначала укажите файл сохранения.</div></article><article class="card"><div class="cardhead"><h2>Локальные записи</h2><button id="refresh" class="quiet">Обновить</button></div><p class="muted">Незавершённые и сохранённые фрагменты только в этом браузере. Удаляйте после проверки файла.</p><div id="recovery"></div></article></section><aside class="stack"><article class="card"><div class="cardhead"><h2>Источники</h2><span class="tag">Настройка</span></div>${source('screen','screen','Экран','Экран, окно или вкладка',true)}${source('phone','phone','Смартфон','Беспроводной микрофон')}${source('pc','mic','Микрофон компьютера','Локальный вход')}${source('system','sound','Системный звук','Если доступен при захвате')}<details><summary>Качество и звук</summary><label class="field">Разрешение<select id="resolution"><option value="0">Исходное</option><option value="1080">1080p</option><option value="720">720p</option></select></label><label class="field">Частота кадров<select id="fps"><option>30</option><option>60</option><option>15</option></select></label><label class="field">Битрейт видео<select id="bitrate"><option value="5000000">Высокое · 5 Мбит/с</option><option value="2500000">Стандарт · 2.5 Мбит/с</option><option value="8000000">Максимум · 8 Мбит/с</option></select></label><label class="source">Прослушивать телефон <input id="monitor" type="checkbox" class="switch"></label></details></article><article class="card"><div class="cardhead"><h2>Смартфон</h2><span id="phoneStatus" class="muted">Не подключён</span></div><div id="pair"><p class="muted">Создайте одноразовый код на 10 минут.</p><button id="pairButton" class="primary">${icon('link')} Подключить телефон</button></div><canvas id="wave" class="wave" aria-label="Звуковая волна"></canvas><div class="meter"><i id="level"></i></div><small id="levelText">Нет сигнала</small><p id="transferStatus" class="muted">Резервная дорожка не передаётся</p></article><article class="card"><div class="cardhead"><h2>Место сохранения</h2>${icon('file')}</div><b id="filename" class="fileinfo">Файл не выбран</b><p class="muted" id="saveMode">Запись сохраняется на этом устройстве.</p><button id="choose" class="primary">Выбрать файл</button><p><small>${icon('shield')} Сервер не получает медиа</small></p></article></aside></div>`;bind('pairButton',pairPC);bind('choose',chooseFile);bind('start',startRecord);bind('pause',()=>state==='paused'?resumeRecord():pauseRecord());bind('stop',()=>stopRecord());bind('refresh',recovery);bind('compact',()=>{let c=$('compact'),on=c.getAttribute('aria-pressed')!=='true';c.setAttribute('aria-pressed',String(on));c.textContent=on?'Развернуть':'Компактно';root.classList.toggle('compact',on)});$('monitor').onchange=e=>monitor(e.target.checked);for(let id of ['screen','phone','pc','system'])$(id).onchange=()=>{if(state==='idle'||state==='finished'){fileChoice=null;$('filename').textContent='Выберите файл заново'}};recovery();}
+async function pairPC(){audioContext();if(state==='recording'||state==='paused')throw Error('Завершите запись перед новым сопряжением');let d=await api('room',{});room=d.room;iceServers=d.ice;connectSocket();$('pair').innerHTML=`<div class="pair-layout"><div class="qr"><img alt="QR-код подключения" src="${esc(d.qr)}"></div><div><small>Одноразовый код · 10 мин</small><div class="code">${esc(d.code)}</div><button id="copyLink">Копировать ссылку</button><button id="pairButton" class="quiet">Новый код</button></div></div>`;bind('copyLink',()=>navigator.clipboard.writeText(d.url).then(()=>toast('Ссылка скопирована')));bind('pairButton',pairPC);$('phone').checked=true;fileChoice=null;$('filename').textContent='Выберите файл заново';}
+let state='idle',fileChoice=null,meta=null,recorder,writer=null,queue=Promise.resolve(),queued=0,writeError=null,journalError=null,fileError=null,lease=null,started=0,elapsed=0,limitSeconds=10800,interval,heartbeat,stopping=false,sources={},warned=new Set(),starting=false;
+function getSources(){return Object.fromEntries(['screen','phone','pc','system'].map(k=>[k,$(k).checked]))}
+function mimeFor(video){let options=video?['video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'];let mime=options.find(x=>MediaRecorder.isTypeSupported(x));if(!mime)throw Error('Браузер не поддерживает нужный формат записи');return mime}
+function nameFor(mime,video){let ext=mime.includes('mp4')?(video?'mp4':'m4a'):mime.includes('ogg')?'ogg':'webm';return (video?'Скринкаст_':'Аудиозапись_')+new Date().toISOString().slice(0,19).replace('T','_').replaceAll(':','-')+'.'+ext}
+async function chooseFile(){if(!window.MediaRecorder)throw Error('MediaRecorder недоступен');let s=getSources(),mime=mimeFor(s.screen),name=nameFor(mime,s.screen),handle=null;if(window.showSaveFilePicker){handle=await window.showSaveFilePicker({suggestedName:name,types:[{description:'Медиа',accept:{[mime.split(';')[0]]:['.'+name.split('.').pop()]}}]});name=handle.name;let test=await handle.createWritable({keepExistingData:false});await test.abort()}else if(!confirm('Браузер не поддерживает прямое сохранение. Запись будет в локальном IndexedDB, затем скачана. Продолжить?'))return;const probe=await LocalMedia.create({id:'probe-'+crypto.randomUUID(),name:'',mime:'application/octet-stream',count:0,size:0,state:'probe',created:Date.now()});try{await LocalMedia.append(probe,new Blob(['local-test']))}finally{await LocalMedia.remove(probe.id)}let st=await navigator.storage?.estimate?.();if(st&&st.quota-st.usage<50*1024**2)throw Error('Недостаточно места для локального журнала');fileChoice={mime,name,handle};$('filename').textContent=name;$('saveMode').textContent=handle?'Прямая запись + локальный журнал':'Локальные фрагменты IndexedDB';$('recordMessage').textContent='Готово к захвату. Проверьте источники.'}
+function seconds(){return elapsed+(state==='recording'?(performance.now()-started)/1000:0)}
+function broadcast(){signal({type:'state',state,elapsed:seconds(),limit:limitSeconds})}
+function updateRecord(){let s=seconds();$('timer').textContent=fmt(s);$('remaining').textContent='Осталось '+fmt(limitSeconds-s);$('bytes').textContent=size(meta?.size||0);let remain=limitSeconds-s;for(let m of [15,5,1])if(remain<=m*60&&remain>0&&!warned.has(m)){warned.add(m);toast('До завершения '+m+' мин или меньше')}if(s>=limitSeconds&&state==='recording')stopRecord();broadcast()}
+function controls(){let busy=state==='recording'||state==='paused'||starting||stopping;$('start').disabled=busy;$('choose').disabled=busy;for(let k of ['screen','phone','pc','system','resolution','fps','bitrate'])$(k).disabled=busy;$('pause').disabled=stopping||!['recording','paused'].includes(state);$('stop').disabled=stopping||!['recording','paused'].includes(state);$('pause').innerHTML=state==='paused'?icon('play')+' Продолжить':icon('pause')+' Пауза';$('recStatus').className='tag '+(state==='recording'?'rec':state==='paused'?'warning':state==='finished'?'good':'');$('recStatus').innerHTML='<i class="dot"></i> '+({idle:'Готовность',recording:'Идёт запись',paused:'Пауза',finished:'Завершено'}[state]||state)}
+async function startRecord(){if(starting||stopping||state==='recording'||state==='paused')return;if(!fileChoice)throw Error('Сначала выберите файл');sources=getSources();if(!sources.screen&&!sources.phone&&!sources.pc)throw Error('Выберите хотя бы один источник');if(sources.system&&!sources.screen)throw Error('Системный звук требует захвата экрана');if(sources.phone&&(!remoteStream||peer?.connectionState!=='connected'||(remoteStream.getAudioTracks()[0].muted||!phoneEnabled)))throw Error('Подключите активный микрофон телефона');if(!navigator.mediaDevices)throw Error('Для захвата требуется доверенный HTTPS');if(sources.phone||sources.pc||sources.system)audioContext();starting=true;controls();writeError=null;journalError=null;fileError=null;queue=Promise.resolve();queued=0;elapsed=0;warned.clear();meta=null;let capture;
+ try{if(sources.screen){let height=+$('resolution').value;capture=navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:+$('fps').value},...(height?{height:{max:height}}:{})},audio:sources.system});displayStream=await capture;if(sources.system&&!displayStream.getAudioTracks().length)throw Error('Браузер не предоставил системный звук');displayStream.getVideoTracks()[0].onended=()=>stopRecord();if(sources.system)displayStream.getAudioTracks().forEach(t=>{t.onended=()=>pauseRecord('Системный звук отключён');t.onmute=()=>pauseRecord('Системный звук прерван')})}
+ if(sources.pc){pcStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});pcStream.getAudioTracks()[0].onended=()=>pauseRecord('Микрофон компьютера отключён');pcStream.getAudioTracks()[0].onmute=()=>pauseRecord('Микрофон компьютера прерван')}
+ const l=await api('lease',{op:'start'});lease=l.lease;limitSeconds=l.minutes*60;
+ if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});let storage=await navigator.storage?.estimate?.();if(storage&&storage.quota-storage.usage<50*1024**2)throw Error('Недостаточно локального места');
+ const {mime,name,handle}=fileChoice;meta=await LocalMedia.create({id:crypto.randomUUID(),mime,name,count:0,size:0,state:'recording',created:Date.now(),owner:me.local_id});if(handle)writer=await handle.createWritable();
+ let tracks=displayStream?.getVideoTracks()||[];if(sources.phone||sources.pc||sources.system){let c=audioContext();mix=c.createMediaStreamDestination();for(let st of [sources.pc?pcStream:null,sources.system?displayStream:null])if(st?.getAudioTracks().length)c.createMediaStreamSource(st).connect(mix);if(sources.phone)attachRemote();tracks=[...tracks,...mix.stream.getAudioTracks()];wave(mix.stream)}
+ recorder=new MediaRecorder(new MediaStream(tracks),{mimeType:mime,videoBitsPerSecond:+$('bitrate').value,audioBitsPerSecond:128000});meta.mime=recorder.mimeType||mime;recorder.ondataavailable=e=>{if(state==='recording'&&seconds()>=limitSeconds)setTimeout(()=>stopRecord('Достигнут лимит записи'),0);if(!e.data.size)return;let blob=e.data;queued+=blob.size;queue=queue.then(async()=>{try{if(!journalError)try{await LocalMedia.append(meta,blob)}catch(err){journalError=err;writeError=err}if(writer&&!fileError)try{await writer.write(blob)}catch(err){fileError=err;writeError=err}if(writeError)setTimeout(()=>stopRecord('Ошибка сохранения: '+writeError.message),0)}finally{queued-=blob.size}});if(queued>64*1024**2)setTimeout(()=>stopRecord('Очередь записи переполнена'),0)};recorder.onerror=e=>{writeError=e.error||Error('Ошибка MediaRecorder');stopRecord(writeError.message)};recorder.start(2000);started=performance.now();state='recording';if(displayStream){$('preview').srcObject=displayStream;$('preview').hidden=false;$('empty').hidden=true} $('recordMessage').textContent='Запись идёт · фрагменты сохраняются локально';interval=setInterval(updateRecord,1000);heartbeat=setInterval(async()=>{try{await api('lease',{op:'ping',lease});let st=await navigator.storage?.estimate?.();if(st&&st.quota-st.usage<30*1024**2)stopRecord('Локальное хранилище почти заполнено')}catch(e){stopRecord('Проверка доступа/связи: '+e.message)}},20000);updateRecord();
+ }catch(e){if(writer)await writer.abort().catch(()=>{});writer=null;if(meta)await LocalMedia.mark(meta,'partial').catch(()=>{});await releaseLease();cleanupTracks();state='idle';throw e}finally{starting=false;controls()}}
+function cleanupTracks(){for(let st of [displayStream,pcStream])st?.getTracks().forEach(t=>{t.onended=null;t.stop()});displayStream=pcStream=null;try{remoteNode?.disconnect()}catch{}mix=null;if($('preview')){$('preview').srcObject=null;$('preview').hidden=true;$('empty').hidden=false}}
+async function releaseLease(){let l=lease;lease=null;if(l)await api('lease',{op:'stop',lease:l}).catch(()=>{})}
+function pauseRecord(reason){if(state!=='recording')return;elapsed=seconds();recorder.pause();state='paused';$('recordMessage').textContent=reason||'Запись на паузе';controls();updateRecord()}
+function resumeRecord(){if(state!=='paused')return;if(sources.phone&&(!remoteStream||peer?.connectionState!=='connected'||(remoteStream.getAudioTracks()[0].muted||!phoneEnabled))){toast('Восстановите связь с телефоном');return}if(sources.system&&displayStream?.getAudioTracks().some(t=>t.readyState!=='live'||t.muted)){toast('Системный звук отключён. Завершите запись.');return}if(sources.pc&&(pcStream?.getAudioTracks()[0]?.readyState!=='live'||pcStream.getAudioTracks()[0].muted)){toast('Микрофон отключён. Завершите запись.');return}recorder.resume();started=performance.now();state='recording';$('recordMessage').textContent='Запись продолжена';controls();updateRecord()}
+async function stopRecord(reason=''){if(stopping||!['recording','paused'].includes(state))return;stopping=true;elapsed=seconds();state='finished';controls();clearInterval(interval);clearInterval(heartbeat);$('recordMessage').textContent='Завершение и проверка локальной записи…';broadcast();try{if(recorder.state!=='inactive')await new Promise(resolve=>{recorder.addEventListener('stop',resolve,{once:true});recorder.stop()});await queue;if(writer){await writer.close();writer=null}await LocalMedia.mark(meta,writeError?'partial':'finished');if(!fileChoice.handle&&!writeError)await LocalMedia.save(meta,null);$('recordMessage').textContent=(writeError?'Сохранены доступные фрагменты. Восстановление ниже.':fileChoice.handle?'Файл сохранён. Проверьте воспроизведение.':'Файл передан браузеру для скачивания. Проверьте загрузку.')+' '+meta.name+' · '+fmt(elapsed)+' · '+size(meta.size)+(reason?' · '+reason:'')}catch(e){if(writer)await writer.abort().catch(()=>{});writer=null;await LocalMedia.mark(meta,'partial').catch(()=>{});$('recordMessage').textContent='Ошибка завершения. Попробуйте восстановление: '+e.message}finally{cleanupTracks();await releaseLease();fileChoice=null;$('filename').textContent='Выберите новый файл';stopping=false;controls();recovery()}}
+async function recovery(){let host=$('recovery');if(!host)return;try{let list=(await LocalMedia.list()).filter(m=>m.owner===me?.local_id).reverse();host.replaceChildren();if(!list.length){host.textContent='Локальных фрагментов нет.';return}for(let m of list){let el=document.createElement('div');el.className='source';let info=document.createElement('span');info.textContent=m.name+' · '+size(m.size)+' · '+(m.state==='finished'?'завершена':'возможно неполная');let actions=document.createElement('div');actions.className='row';let save=document.createElement('button');save.textContent='Сохранить';save.disabled=m.id===meta?.id&&(starting||stopping||['recording','paused'].includes(state));save.onclick=async()=>{try{let handle=window.showSaveFilePicker?await showSaveFilePicker({suggestedName:m.name}):null;await LocalMedia.save(m,handle);toast('Проверьте полученный файл. Фрагменты оставлены.')}catch(e){toast(e.message)}};let del=document.createElement('button');del.textContent='Удалить';del.disabled=save.disabled;del.onclick=async()=>{if(confirm('Удалить локальные фрагменты?')){await LocalMedia.remove(m.id);recovery()}};actions.append(save,del);if(m.phoneCreated){let b=document.createElement('button');b.textContent='Метаданные';b.onclick=()=>LocalMedia.download(new Blob([JSON.stringify({record:m.id,phoneCreated:m.phoneCreated,pcReceived:m.pcCreated,phoneStartOffset:m.phoneStartOffset??null,warning:'Часы устройств не синхронизированы; выравнивание вручную.'},null,2)],{type:'application/json'}),m.name+'.json');actions.append(b)}el.append(info,actions);host.append(el)}}catch(e){host.textContent='Хранилище недоступно: '+e.message}}
+window.addEventListener('beforeunload',e=>{if(['recording','paused'].includes(state)||stopping||starting||backupRecorder||backupEnding){e.preventDefault();e.returnValue=''}});document.addEventListener('visibilitychange',()=>{if(['recording','paused'].includes(state))updateRecord();if(role==='phone'&&phoneStream&&!document.hidden)wake()});
+let backupStateChain=Promise.resolve(),backupError=null;
+let wakeLock,phoneStarted=0,phoneElapsed=0,phoneCurrent='idle',phoneLimit=10800,phoneTick,backupRecorder,backupMeta,backupQueue=Promise.resolve(),backupEnding=false,phoneGain;
+async function wake(){try{wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{if($('wakeNote'))$('wakeNote').textContent='Не блокируйте экран телефона.'});$('wakeNote').textContent='Экран удерживается активным, пока браузер разрешает.'}catch{if($('wakeNote'))$('wakeNote').textContent='Не блокируйте смартфон и не сворачивайте браузер.'}}
+function phonePage(){role='phone';root.innerHTML=`<section class="phone stack"><div><div class="eyebrow">Беспроводной микрофон</div><h1>Ваш голос.<br>Ваш экран.</h1><p class="muted">Подключите смартфон к студии на компьютере.</p></div><article class="card"><span id="connection" class="tag">Не подключён</span><div id="phonePair"><label class="field">Код с компьютера<input id="pairKey" inputmode="numeric" maxlength="6" placeholder="000000" value="${/^\d{6}$/.test(fragment)?fragment:''}"></label><button id="join" class="primary">Подключиться</button></div><div id="phoneActive" hidden><p id="phoneRec" class="tag">Ожидание записи</p><div id="phoneTime" class="timer">00:00:00</div><small id="phoneRemaining">Осталось —</small><canvas id="wave" class="wave" aria-label="Звуковая волна"></canvas><div class="meter"><i id="level"></i></div><small id="levelText">Микрофон выключен</small><div><button id="micToggle" class="micbutton" aria-label="Включить микрофон">${icon('mic')}</button></div><b id="micLabel">Включить микрофон</b><div class="controls"><button id="phonePause" disabled>${icon('pause')} Пауза</button><button id="phoneStop" disabled>${icon('stop')} Стоп</button></div><p id="wakeNote" class="notice">Не блокируйте смартфон.</p><details><summary>Настройки микрофона</summary><label class="field">Устройство<select id="device"><option value="">По умолчанию</option></select></label>${source('noise','sound','Шумоподавление','',true)}${source('echo','sound','Эхоподавление','',true)}${source('agc','sound','Автоусиление','',true)}<label class="field">Усиление<input id="gain" type="range" min="0" max="2" step=".05" value="1"></label><label class="source">Локальная резервная дорожка<input type="checkbox" id="backup" class="switch"></label><small id="backupStatus">Резервная дорожка выключена. При включении сохраняется на телефоне и передаётся напрямую на ПК.</small><button id="backupSave" disabled>Скачать резервную дорожку</button></details></div></article><article class="card"><h2>Локальные резервные файлы</h2><div id="phoneRecovery"></div></article><p class="muted">${icon('shield')} Звук передаётся напрямую через WebRTC, без хранения на сервере.</p></section>`;bind('join',()=>joinPhone($('pairKey').value));bind('micToggle',toggleMic);bind('phonePause',()=>signal({type:'command',command:phoneCurrent==='paused'?'resume':'pause'}));bind('phoneStop',()=>{if(confirm('Завершить запись на компьютере?'))signal({type:'command',command:'stop'})});bind('backupSave',()=>LocalMedia.save(backupMeta,null));$('device').onchange=()=>selectPhoneDevice().catch(e=>toast(e.message));$('gain').oninput=e=>{if(phoneGain)phoneGain.gain.value=+e.target.value};for(let k of ['noise','echo','agc'])$(k).onchange=()=>rawPhone?.getAudioTracks()[0]?.applyConstraints({noiseSuppression:$('noise').checked,echoCancellation:$('echo').checked,autoGainControl:$('agc').checked}).catch(e=>toast(e.message));phoneRecovery();if(fragment&&!/^\d{6}$/.test(fragment))joinPhone(fragment).catch(e=>toast(e.message));}
+async function joinPhone(key){let d=await api('pair',{key});room=d.room;phoneSecret=d.phone;iceServers=d.ice;$('phonePair').hidden=true;$('phoneActive').hidden=false;$('connection').textContent='Сопряжено · включите микрофон';connectSocket();}
+let rawPhone,phoneInput;
+async function selectPhoneDevice(){if(!rawPhone||!phoneGain)return;let next=await navigator.mediaDevices.getUserMedia({audio:{deviceId:$('device').value?{exact:$('device').value}:undefined,echoCancellation:$('echo').checked,noiseSuppression:$('noise').checked,autoGainControl:$('agc').checked}});let old=rawPhone;try{phoneInput?.disconnect()}catch{}rawPhone=next;phoneInput=audioContext().createMediaStreamSource(next);phoneInput.connect(phoneGain);installPhoneEnded();old.getTracks().forEach(t=>{t.onended=null;t.stop()});$('micLabel').textContent=wantedMic?'Микрофон включён':'Микрофон выключен'}
+function installPhoneEnded(){rawPhone.getAudioTracks()[0].onended=()=>{phoneStream.getAudioTracks()[0].enabled=false;wantedMic=false;signal({type:'mic',enabled:false});$('micLabel').textContent='Микрофон отключён браузером'}}
+async function toggleMic(){if(!navigator.mediaDevices)throw Error('Для микрофона требуется доверенный HTTPS');audioContext();if(!phoneStream||rawPhone?.getAudioTracks()[0]?.readyState!=='live'){phoneStream?.getTracks().forEach(t=>t.stop());rawPhone=await navigator.mediaDevices.getUserMedia({audio:{deviceId:$('device').value?{exact:$('device').value}:undefined,echoCancellation:$('echo').checked,noiseSuppression:$('noise').checked,autoGainControl:$('agc').checked}});let c=audioContext(), dest=c.createMediaStreamDestination();phoneGain=c.createGain();phoneGain.gain.value=+$('gain').value;try{phoneInput?.disconnect()}catch{}phoneInput=c.createMediaStreamSource(rawPhone);phoneInput.connect(phoneGain).connect(dest);phoneStream=dest.stream;installPhoneEnded();wave(phoneStream);wake();try{let ds=await navigator.mediaDevices.enumerateDevices();for(let d of ds.filter(d=>d.kind==='audioinput')){let o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||'Микрофон';$('device').append(o)}}catch{}signal({type:'hello'});wantedMic=true}else{wantedMic=!wantedMic;phoneStream.getAudioTracks().forEach(t=>t.enabled=wantedMic)}$('micLabel').textContent=wantedMic?'Микрофон включён':'Микрофон выключен';$('micToggle').setAttribute('aria-label',wantedMic?'Выключить микрофон':'Включить микрофон');signal({type:'mic',enabled:wantedMic})}
+function phoneState(d){phoneElapsed=d.elapsed;phoneStarted=performance.now();phoneLimit=d.limit;let old=phoneCurrent;phoneCurrent=d.state;$('phoneRec').textContent=d.state==='recording'?'● ИДЁТ ЗАПИСЬ':d.state==='paused'?'Пауза':d.state==='finished'?'Запись завершена':'Ожидание записи';$('phoneRec').className='tag '+(d.state==='recording'?'rec':'');$('phonePause').disabled=$('phoneStop').disabled=!['recording','paused'].includes(d.state);$('phonePause').innerHTML=d.state==='paused'?icon('play')+' Продолжить':icon('pause')+' Пауза';clearInterval(phoneTick);let tick=()=>{let s=phoneElapsed+(phoneCurrent==='recording'?(performance.now()-phoneStarted)/1000:0);$('phoneTime').textContent=fmt(s);$('phoneRemaining').textContent='Осталось '+fmt(phoneLimit-s)};tick();phoneTick=setInterval(tick,500);if(d.state!==old)backupStateChain=backupStateChain.then(()=>backupState(d.state)).catch(e=>toast(e.message))}
+async function backupState(s){if(s==='recording'&&$('backup').checked&&phoneStream&&!backupRecorder&&!backupEnding){let mime=mimeFor(false);backupMeta=await LocalMedia.create({id:crypto.randomUUID(),name:'Резерв_'+nameFor(mime,false),mime,count:0,size:0,state:'recording',created:Date.now()});backupError=null;backupQueue=Promise.resolve();backupRecorder=new MediaRecorder(phoneStream,{mimeType:mime});backupRecorder.ondataavailable=e=>{if(e.data.size)backupQueue=backupQueue.then(async()=>{await LocalMedia.append(backupMeta,e.data);backupPump()}).catch(err=>{backupError=err;$('backupStatus').textContent=err.message;backupState('finished')})};backupRecorder.start(2000);backupPump();$('backupSave').disabled=true;$('backupStatus').textContent='Резервная запись на телефоне · подготовка передачи'}else if(s==='paused'&&backupRecorder?.state==='recording')backupRecorder.pause();else if(s==='recording'&&backupRecorder?.state==='paused')backupRecorder.resume();else if((s==='finished'||s==='idle')&&backupRecorder&&!backupEnding){backupEnding=true;let r=backupRecorder;if(r.state!=='inactive')await new Promise(resolve=>{r.onstop=resolve;r.stop()});await backupQueue;await LocalMedia.mark(backupMeta,backupError?'partial':'finished');backupRecorder=null;backupEnding=false;$('backupStatus').textContent=backupError?'Ошибка · сохранены доступные локальные фрагменты':'Резервная дорожка сохранена локально';$('backupSave').disabled=false;backupPump();phoneRecovery()}}
 
-  let toastTimer;
-  function toast(msg) {
-    const t = $('#toast'); t.textContent = msg; t.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
-  }
-
-  async function api(method, url, body) {
-    const r = await fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'mic' }, body: body ? JSON.stringify(body) : undefined });
-    let j = {}; try { j = await r.json(); } catch { /* пустой ответ */ }
-    if (!r.ok) throw Object.assign(new Error(j.error || 'Ошибка ' + r.status), { status: r.status });
-    return j;
-  }
-
-  /* ---------- WebSocket ---------- */
-  function wsUrl() { const u = new URL('ws', location.href.split('#')[0]); u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'; return u.href; }
-  function openSock() {
-    return new Promise((resolve, reject) => {
-      const ws = new WebSocket(wsUrl());
-      const h = {}; const pend = new Map(); let cid = 0; const backlog = [];
-      const o = {
-        ws, onclose: null,
-        send(m) { if (ws.readyState === 1) ws.send(JSON.stringify(m)); },
-        on(t, f) { h[t] = f; for (let i = 0; i < backlog.length;) { if (backlog[i].t === t) f(backlog.splice(i, 1)[0]); else i++; } },
-        close() { o.onclose = null; try { ws.close(); } catch { /* закрыт */ } },
-        get open() { return ws.readyState === 1; },
-        request(m) {
-          return new Promise((res, rej) => {
-            const c = ++cid; const t = setTimeout(() => { pend.delete(c); rej(new Error('timeout')); }, 3000);
-            pend.set(c, (v) => { clearTimeout(t); res(v); }); o.send({ ...m, c });
-          });
-        },
-      };
-      ws.onopen = () => resolve(o);
-      ws.onerror = () => reject(new Error('Нет связи с сервером.'));
-      ws.onmessage = (e) => {
-        let m; try { m = JSON.parse(e.data); } catch { return; }
-        if (m.t === 'pong' && pend.has(m.c)) { pend.get(m.c)(m); pend.delete(m.c); return; }
-        if (h[m.t]) h[m.t](m); else if (backlog.length < 50) backlog.push(m);
-      };
-      ws.onclose = (ev) => { if (o.onclose) o.onclose(ev); };
-    });
-  }
-  function joinSock(role, code) {
-    return openSock().then((s) => new Promise((res, rej) => {
-      const t = setTimeout(() => { s.close(); rej(new Error('Сервер не ответил. Попробуйте ещё раз.')); }, 8000);
-      s.on('joined', () => { clearTimeout(t); res(s); });
-      s.on('error', (m) => { clearTimeout(t); s.close(); rej(new Error(ERR[m.code] || 'Не удалось подключиться.')); });
-      s.send({ t: 'join', role, code });
-    }));
-  }
-  async function syncClock(s) {
-    let best = null;
-    try {
-      for (let i = 0; i < 6; i++) {
-        const t0 = Date.now(); const m = await s.request({ t: 'ping' }); const t1 = Date.now();
-        const rtt = t1 - t0; const off = m.s + rtt / 2 - t1;
-        if (!best || rtt < best.rtt) best = { rtt, off };
-      }
-    } catch { /* без синхронизации */ }
-    return best ? best.off : 0;
-  }
-
-  /* ---------- общие помощники для звука ---------- */
-  function drawWave(cv, hist, N) {
-    if (!cv || !cv.offsetParent) return;
-    const d = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
-    const w = Math.round(r.width * d), h = Math.round(r.height * d);
-    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    const ctx = cv.getContext('2d'), cs = getComputedStyle(document.documentElement);
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = cs.getPropertyValue('--line').trim(); ctx.fillRect(0, h / 2 - d / 2, w, d);
-    ctx.fillStyle = cs.getPropertyValue('--wave').trim();
-    const bw = w / N;
-    for (let i = 0; i < hist.length; i++) {
-      const bh = Math.max(2 * d, hist[i] * h * 0.92);
-      ctx.fillRect(w - (hist.length - i) * bw + bw * 0.2, h / 2 - bh / 2, bw * 0.6, bh);
-    }
-  }
-  function levelOf(analyser, buf) {
-    analyser.getByteTimeDomainData(buf);
-    let sum = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
-    return Math.min(1, Math.sqrt(sum / buf.length) * 4);
-  }
-  const newCtx = () => { const C = window.AudioContext || window.webkitAudioContext; const c = new C(); c.resume && c.resume(); return c; };
-  const WAVE_N = 90;
-
-  /* ---------- состояние приложения ---------- */
-  let me = null, tab = null, cfg = null, unmountTab = null;
-  const busy = { phone: false, pc: false };
-
-  function renderShell() {
-    app.innerHTML = '<header class="top"><div><h1>Телефон как микрофон</h1><p class="sub">Звук с телефона в браузер компьютера и запись экрана</p></div><div class="who" id="who"></div></header><nav class="tabs" id="tabs" role="tablist" aria-label="Разделы"></nav><main id="main" class="view"></main>';
-    renderWho();
-  }
-  function renderWho() {
-    const w = $('#who'); if (!w) return;
-    if (!me) { w.innerHTML = ''; return; }
-    const until = me.role === 'admin' ? '' : (me.until ? ' до ' + fmtDate(me.until) : (me.status === 'active' ? ' бессрочно' : ''));
-    w.innerHTML = '<span><b>' + esc(me.login) + '</b></span><span class="pill s-' + me.status + '">' + (me.role === 'admin' ? 'Администратор' : LABEL[me.status] + until) + '</span><button class="btn ghost" id="logout" type="button">Выйти</button>';
-    $('#logout').onclick = async () => {
-      if (busy.phone || busy.pc) return toast('Сначала нажмите «Стоп».');
-      try { await api('POST', 'api/logout'); } catch { /* вышли в любом случае */ }
-      me = null; route();
-    };
-  }
-
-  async function refreshMe() { const j = await api('GET', 'api/me'); me = j.user; return me; }
-
-  function route() {
-    if (unmountTab) { unmountTab(); unmountTab = null; }
-    if (!me) return renderAuth();
-    if (me.status !== 'active') return renderGate();
-    renderApp();
-  }
-
-  /* ---------- вход и регистрация ---------- */
-  function renderAuth() {
-    renderShell();
-    $('#tabs').hidden = true;
-    $('#main').innerHTML =
-      '<div class="grid2">' +
-      '<form class="panel" id="f-login" autocomplete="on"><h2>Вход</h2>' +
-      '<div class="field"><label for="l-login">Логин</label><input id="l-login" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"></div>' +
-      '<div class="field"><label for="l-pass">Пароль</label><input id="l-pass" name="password" type="password" autocomplete="current-password"></div>' +
-      '<p class="err" id="l-err" role="alert" hidden></p><button class="btn primary" type="submit">Войти</button></form>' +
-      '<form class="panel" id="f-reg" autocomplete="off"><h2>Регистрация</h2>' +
-      '<div class="field"><label for="r-login">Логин</label><input id="r-login" type="text" autocapitalize="none" spellcheck="false" placeholder="латиница, цифры, _ . -"></div>' +
-      '<div class="field"><label for="r-email">Электронная почта</label><input id="r-email" type="email" autocapitalize="none" spellcheck="false" placeholder="name@example.com"></div>' +
-      '<div class="field"><label for="r-pass">Пароль (от 8 символов)</label><input id="r-pass" type="password" autocomplete="new-password"></div>' +
-      '<div class="field"><label for="r-note">Кто вы и зачем (по желанию)</label><input id="r-note" type="text" maxlength="80"></div>' +
-      '<input class="hp" id="r-web" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">' +
-      '<p class="err" id="r-err" role="alert" hidden></p><button class="btn primary" type="submit">Отправить заявку</button>' +
-      '<p class="muted small">После регистрации администратор откроет доступ на нужный срок.</p></form></div>';
-    fetch('ca.crt', { method: 'HEAD' }).then((r) => { if (r.ok && $('#main')) { const p = document.createElement('p'); p.className = 'muted small'; p.innerHTML = 'Портал работает с собственным сертификатом. Если телефон пишет «соединение не защищено», <a href="ca.crt">скачайте сертификат ca.crt</a> и установите его (инструкция в разделе «Помощь» после входа).'; $('#main').appendChild(p); } }).catch(() => {});
-    $('#f-login').onsubmit = async (e) => {
-      e.preventDefault(); const err = $('#l-err'); err.hidden = true;
-      try { const j = await api('POST', 'api/login', { login: $('#l-login').value, password: $('#l-pass').value }); me = j.user; route(); }
-      catch (x) { err.textContent = x.message; err.hidden = false; }
-    };
-    $('#f-reg').onsubmit = async (e) => {
-      e.preventDefault(); const err = $('#r-err'); err.hidden = true;
-      try {
-        const j = await api('POST', 'api/register', { login: $('#r-login').value, email: $('#r-email').value, password: $('#r-pass').value, note: $('#r-note').value, website: $('#r-web').value });
-        me = j.user; route();
-      } catch (x) { err.textContent = x.message; err.hidden = false; }
-    };
-  }
-
-  function renderGate() {
-    renderShell(); $('#tabs').hidden = true;
-    const msg = {
-      pending: ['warn', 'Заявка ожидает одобрения.', 'Администратор откроет доступ на нужное число дней. Страницу можно закрыть и зайти позже, она проверяет статус сама.'],
-      expired: ['bad', 'Срок доступа закончился' + (me.until ? ' ' + fmtDate(me.until) : '') + '.', 'Попросите администратора продлить доступ.'],
-      blocked: ['bad', 'Доступ закрыт администратором.', ''],
-    }[me.status];
-    $('#main').innerHTML = '<div class="state ' + msg[0] + '"><b>' + esc(msg[1]) + '</b><span class="muted">' + esc(msg[2]) + '</span></div>';
-  }
-
-  /* ---------- основное приложение ---------- */
-  function renderApp() {
-    renderShell();
-    const h = location.hash || '';
-    const m = h.match(/^#phone(?:=(\d{6}))?/);
-    const tabs = [];
-    if (me.role === 'admin') tabs.push(['admin', 'Админ']);
-    tabs.push(['phone', 'Телефон'], ['pc', 'Компьютер'], ['help', 'Помощь']);
-    const want = m ? 'phone' : h.slice(1);
-    tab = tabs.some((t) => t[0] === want) ? want : (me.role === 'admin' ? 'admin' : 'pc');
-    const prefill = m && m[1] ? m[1] : '';
-    $('#tabs').innerHTML = tabs.map((t) => '<button type="button" role="tab" data-tab="' + t[0] + '" aria-selected="' + (t[0] === tab) + '">' + t[1] + (t[0] === 'admin' ? '<span class="badge" id="badge" hidden>0</span>' : '') + '</button>').join('');
-    $$('#tabs button').forEach((b) => { b.onclick = () => {
-      if (b.dataset.tab === tab) return;
-      if (busy.phone || busy.pc) return toast('Сначала нажмите «Стоп».');
-      history.replaceState(null, '', location.pathname + location.search + '#' + b.dataset.tab);
-      route();
-    }; });
-    const main = $('#main');
-    if (tab === 'admin') unmountTab = mountAdmin(main);
-    else if (tab === 'phone') unmountTab = mountPhone(main, prefill);
-    else if (tab === 'pc') unmountTab = mountPC(main);
-    else unmountTab = mountHelp(main);
-  }
-
-  /* ---------- админ ---------- */
-  function mountAdmin(el) {
-    el.innerHTML = '<div class="panel"><div class="uhead"><h2>Пользователи</h2><span class="muted small">Срок действует до конца последнего дня (23:59)</span></div><div id="ulist"><p class="empty">Загрузка…</p></div></div>';
-    let users = [], timer = 0, alive = true;
-    const addDays = (n) => { const d = new Date(Date.now() + n * 864e5); d.setHours(23, 59, 59, 999); return d; };
-    async function load() {
-      try { users = (await api('GET', 'api/admin/users')).users; } catch (e) { if (e.status === 401) { me = null; route(); } return; }
-      if (alive) draw();
-    }
-    function draw() {
-      const list = $('#ulist', el);
-      const pend = users.filter((u) => u.status === 'pending').length;
-      const bd = $('#badge'); if (bd) { bd.textContent = pend; bd.hidden = !pend; }
-      if (!users.length) { list.innerHTML = '<p class="empty">Пока никто не зарегистрировался.</p>'; return; }
-      const open = new Map($$('.urow', list).map((r) => [r.dataset.id, { sel: $('.days', r).value, num: $('.custom', r).value }]));
-      list.innerHTML = users.map((u) => {
-        const until = u.until ? 'до ' + fmtDate(u.until) + (u.status === 'active' ? ' (ещё ' + Math.max(0, Math.ceil((u.until - Date.now()) / 864e5)) + ' дн.)' : '') : (u.status === 'active' ? 'бессрочно' : '—');
-        const label = u.status === 'pending' ? 'Одобрить' : (u.status === 'blocked' ? 'Вернуть доступ' : 'Продлить');
-        return '<article class="urow" data-id="' + u.id + '"><div class="uhead"><div><b>' + esc(u.login) + '</b> <span class="muted small">' + esc(u.note || 'без заметки') + '</span><br><span class="muted small mono">' + esc(u.email) + '</span></div>' +
-          '<div class="row"><span class="pill s-' + u.status + '">' + LABEL[u.status] + '</span><span class="small muted">' + until + '</span></div></div>' +
-          '<div class="uact"><select class="days" aria-label="Срок доступа для ' + esc(u.login) + '"><option value="1">1 день</option><option value="7" selected>7 дней</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="custom">Своё число…</option><option value="inf">Бессрочно</option></select>' +
-          '<input class="custom" type="number" min="1" max="3650" value="14" aria-label="Число дней" hidden>' +
-          '<button class="btn primary" data-act="grant" type="button">' + label + '</button>' +
-          (u.status === 'active' || u.status === 'expired' ? '<button class="btn" data-act="block" type="button">Заблокировать</button>' : '') +
-          '<button class="btn ghost danger" data-act="delete" type="button">' + (u.status === 'pending' ? 'Отклонить' : 'Удалить') + '</button></div><div class="preview"></div></article>';
-      }).join('');
-      $$('.urow', list).forEach((r) => { const o = open.get(r.dataset.id); if (o) { $('.days', r).value = o.sel; $('.custom', r).value = o.num; } preview(r); });
-    }
-    const daysOf = (r) => { const v = $('.days', r).value; if (v === 'inf') return 0; if (v === 'custom') { const n = parseInt($('.custom', r).value, 10); return n >= 1 && n <= 3650 ? n : NaN; } return parseInt(v, 10); };
-    function preview(r) {
-      const n = daysOf(r); $('.custom', r).hidden = $('.days', r).value !== 'custom';
-      $('.preview', r).textContent = n === 0 ? 'Доступ без срока.' : (isNaN(n) ? 'Введите число дней от 1 до 3650.' : 'Доступ будет открыт до ' + fmtDate(addDays(n)) + ', 23:59.');
-    }
-    const list = $('#ulist', el);
-    list.onchange = list.oninput = (e) => { const r = e.target.closest('.urow'); if (r) preview(r); };
-    list.onclick = async (e) => {
-      const b = e.target.closest('button[data-act]'); if (!b) return;
-      const r = b.closest('.urow'), id = r.dataset.id;
-      try {
-        if (b.dataset.act === 'grant') { const n = daysOf(r); if (isNaN(n)) return toast('Введите число дней от 1 до 3650'); await api('POST', 'api/admin/users/' + id + '/grant', { days: n }); toast('Доступ обновлён'); }
-        else if (b.dataset.act === 'block') { await api('POST', 'api/admin/users/' + id + '/block'); toast('Пользователь заблокирован'); }
-        else { if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Точно?'; setTimeout(() => { b.dataset.confirm = ''; draw(); }, 3000); return; } await api('POST', 'api/admin/users/' + id + '/delete'); toast('Запись удалена'); }
-      } catch (x) { toast(x.message); }
-      load();
-    };
-    load(); timer = setInterval(load, 15000);
-    return () => { alive = false; clearInterval(timer); };
-  }
-
-  /* ---------- телефон ---------- */
-  function mountPhone(el, prefill) {
-    el.innerHTML =
-      '<div class="phone">' +
-      '<div id="ph-idle"><h2>Подключить микрофон</h2><p class="muted small">Введите код с компьютера или откройте ссылку из QR-кода.</p>' +
-      '<div class="field"><label for="ph-code">Код сеанса</label><input id="ph-code" class="mono" type="text" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000"></div>' +
-      '<p class="err" id="ph-err" role="alert" hidden></p><button class="btn primary big" id="ph-start" type="button">Начать передачу</button>' +
-      '<details class="opts"><summary>Настройки звука</summary><label class="chk"><input type="checkbox" id="o-ns" checked> Шумоподавление</label><label class="chk"><input type="checkbox" id="o-ec" checked> Эхоподавление</label><label class="chk"><input type="checkbox" id="o-ag" checked> Автоусиление</label><p class="muted small">Для музыки их лучше выключить.</p></details></div>' +
-      '<div id="ph-live" hidden><div class="livehead"><span class="rec"><i></i>ИДЁТ ЗАПИСЬ</span><span class="timer mono" id="ph-time">00:00</span></div>' +
-      '<canvas id="ph-cv" aria-label="Волны звука с микрофона"></canvas><div class="meter" aria-hidden="true"><div id="ph-lvl"></div></div>' +
-      '<p class="conn" id="ph-conn"></p><p class="warnbox" id="ph-silent" hidden>Звук не поступает. Проверьте, что микрофон не закрыт.</p>' +
-      '<p class="warnbox" id="ph-hidden" hidden>Браузер был свёрнут, звук мог прерваться. Не сворачивайте его, пока идёт запись.</p>' +
-      '<button class="btn big stop" id="ph-stop" type="button">Стоп</button><p class="muted small">Экран не гаснет, пока идёт запись. Чистый звук пишется на телефоне.</p></div>' +
-      '<div id="ph-done" hidden><h2 id="ph-done-t">Отправляю запись на компьютер</h2><div class="bar" aria-hidden="true"><div id="ph-bar"></div></div><p class="muted small" id="ph-done-s"></p>' +
-      '<p class="err" id="ph-up-err" role="alert" hidden></p><div class="row"><button class="btn primary" id="ph-retry" type="button" hidden>Отправить ещё раз</button><button class="btn" id="ph-new" type="button" hidden>Новая запись</button></div></div></div>';
-    const q = (s) => $(s, el);
-    const codeIn = q('#ph-code');
-    if (prefill) codeIn.value = prefill.slice(0, 3) + ' ' + prefill.slice(3);
-    codeIn.oninput = (e) => { let v = e.target.value.replace(/\D/g, '').slice(0, 6); if (v.length > 3) v = v.slice(0, 3) + ' ' + v.slice(3); e.target.value = v; };
-
-    const ph = { sock: null, pc: null, stream: null, ctx: null, analyser: null, buf: null, rec: null, chunks: [], mime: '', live: false, stopping: false, t0: 0, startServer: 0, offset: 0, wake: null, loop: 0, quietSince: 0, blob: null, code: '', hist: [], peerHere: false, retry: 0, dead: false, hiddenFlag: false };
-    const perr = (m) => { const e = q('#ph-err'); e.textContent = m; e.hidden = !m; };
-
-    function setConn() {
-      const c = q('#ph-conn'); if (!c) return;
-      let dot = 'warn', text;
-      if (!ph.sock || !ph.sock.open) text = 'Связь потеряна. Запись продолжается на телефоне';
-      else if (!ph.peerHere) text = 'Компьютер не в сети. Запись идёт на телефоне';
-      else {
-        const s = ph.pc ? ph.pc.connectionState : 'new';
-        if (s === 'connected') { dot = 'ok'; text = 'Подключено к компьютеру'; }
-        else if (s === 'failed' || s === 'disconnected' || s === 'closed') text = 'Живой звук не идёт. Запись продолжается на телефоне';
-        else text = 'Соединяюсь с компьютером…';
-      }
-      c.innerHTML = '<i class="dot ' + dot + '"></i><span>' + text + '</span>';
-    }
-    const sendRec = () => ph.sock && ph.sock.send({ t: 'relay', data: { k: 'rec-start', s: ph.startServer, type: ph.mime } });
-
-    function connectPeer() {
-      if (!ph.live || !ph.sock) return;
-      try { ph.pc && ph.pc.close(); } catch { /* закрыт */ }
-      const pc = new RTCPeerConnection({ iceServers: cfg.iceServers });
-      ph.pc = pc;
-      ph.stream.getAudioTracks().forEach((t) => pc.addTrack(t, ph.stream));
-      pc.onicecandidate = (e) => { if (e.candidate && ph.sock) ph.sock.send({ t: 'relay', data: { k: 'ice', c: e.candidate } }); };
-      pc.onconnectionstatechange = setConn;
-      pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => ph.sock && ph.sock.send({ t: 'relay', data: { k: 'offer', sdp: pc.localDescription } })).catch(() => {});
-      setConn();
-    }
-    function attachSock(s) {
-      ph.sock = s;
-      s.on('peer', (m) => {
-        if (m.role !== 'pc') return;
-        ph.peerHere = m.state === 'joined';
-        if (ph.peerHere) { sendRec(); connectPeer(); }
-        setConn();
-      });
-      s.on('relay', (m) => {
-        const d = m.data || {};
-        if (d.k === 'answer' && ph.pc) ph.pc.setRemoteDescription(d.sdp).catch(() => {});
-        else if (d.k === 'ice' && ph.pc) ph.pc.addIceCandidate(d.c).catch(() => {});
-      });
-      s.on('denied', () => { toast('Доступ закрыт администратором'); });
-      s.onclose = () => { if (ph.dead || ph.stopping) return; ph.peerHere = false; setConn(); reconnectLater(); };
-      setConn();
-    }
-    function reconnectLater() {
-      if (ph.dead || ph.stopping || !ph.live) return;
-      setTimeout(async () => {
-        if (ph.dead || ph.stopping || !ph.live) return;
-        try { const s = await joinSock('phone', ph.code); attachSock(s); sendRec(); } catch (e) { if (e.message && /Такого сеанса|Код истёк/.test(e.message)) { setConn(); return; } reconnectLater(); }
-      }, 3000);
-    }
-
-    function startRecorder() {
-      const cands = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
-      ph.mime = (window.MediaRecorder && cands.find((m) => MediaRecorder.isTypeSupported(m))) || '';
-      ph.rec = new MediaRecorder(ph.stream, ph.mime ? { mimeType: ph.mime, audioBitsPerSecond: 128000 } : undefined);
-      ph.chunks = [];
-      ph.rec.ondataavailable = (e) => { if (e.data && e.data.size) ph.chunks.push(e.data); };
-      ph.rec.start(1000);
-      ph.t0 = Date.now(); ph.startServer = Date.now() + ph.offset;
-    }
-
-    async function lockScreen() {
-      try { if (navigator.wakeLock) ph.wake = await navigator.wakeLock.request('screen'); } catch { /* не поддерживается */ }
-    }
-    const onVis = () => {
-      if (!ph.live) return;
-      if (document.hidden) ph.hiddenFlag = true;
-      else { if (ph.hiddenFlag) q('#ph-hidden').hidden = false; lockScreen(); }
-    };
-    document.addEventListener('visibilitychange', onVis);
-    const onUnload = (e) => { if (ph.live || ph.blob) { e.preventDefault(); e.returnValue = ''; } };
-    window.addEventListener('beforeunload', onUnload);
-
-    function tick() {
-      if (!ph.live) return;
-      const a = ph.analyser ? levelOf(ph.analyser, ph.buf) : 0;
-      ph.hist.push(a); if (ph.hist.length > WAVE_N) ph.hist.shift();
-      if (a < 0.02) { if (!ph.quietSince) ph.quietSince = Date.now(); } else ph.quietSince = 0;
-      q('#ph-silent').hidden = !(ph.quietSince && Date.now() - ph.quietSince > 10000);
-      q('#ph-time').textContent = mmss(Date.now() - ph.t0);
-      q('#ph-lvl').style.width = Math.min(100, a * 100) + '%';
-      drawWave(q('#ph-cv'), ph.hist, WAVE_N);
-    }
-
-    function cleanup() {
-      ph.live = false; busy.phone = false;
-      clearInterval(ph.loop);
-      try { ph.rec && ph.rec.state !== 'inactive' && ph.rec.stop(); } catch { /* уже остановлен */ }
-      if (ph.stream) ph.stream.getTracks().forEach((t) => t.stop());
-      try { ph.pc && ph.pc.close(); } catch { /* закрыт */ }
-      if (ph.sock) ph.sock.close();
-      try { ph.ctx && ph.ctx.close(); } catch { /* закрыт */ }
-      try { ph.wake && ph.wake.release(); } catch { /* нет блокировки */ }
-      Object.assign(ph, { sock: null, pc: null, stream: null, ctx: null, analyser: null, rec: null, wake: null });
-    }
-
-    q('#ph-start').onclick = async () => {
-      perr('');
-      const raw = codeIn.value.replace(/\D/g, '');
-      if (raw.length !== 6) return perr('Введите шесть цифр кода.');
-      if (!navigator.mediaDevices || !window.isSecureContext) return perr('Для микрофона портал нужно открыть по HTTPS. Если сертификат самописный, установите его на телефон (раздел «Помощь»).');
-      if (!window.MediaRecorder || !window.RTCPeerConnection) return perr('Этот браузер не поддерживает запись звука. Откройте портал в Safari (iPhone) или Chrome (Android).');
-      q('#ph-start').disabled = true;
-      ph.dead = false; ph.stopping = false; ph.code = raw; ph.hist = []; ph.hiddenFlag = false;
-      ph.ctx = newCtx();
-      try {
-        ph.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: q('#o-ec').checked, noiseSuppression: q('#o-ns').checked, autoGainControl: q('#o-ag').checked, channelCount: 1 } });
-      } catch (e) { cleanup(); q('#ph-start').disabled = false; return perr(e && e.name === 'NotAllowedError' ? 'Доступ к микрофону запрещён. Разрешите его в настройках браузера и попробуйте снова.' : 'Микрофон не найден или занят другой программой.'); }
-      try {
-        cfg = cfg || await api('GET', 'api/config');
-        const s = await joinSock('phone', raw);
-        ph.offset = await syncClock(s);
-        ph.analyser = ph.ctx.createAnalyser(); ph.analyser.fftSize = 1024; ph.buf = new Uint8Array(ph.analyser.fftSize);
-        ph.ctx.createMediaStreamSource(ph.stream).connect(ph.analyser);
-        startRecorder();
-        ph.live = true; busy.phone = true;
-        q('#ph-idle').hidden = true; q('#ph-live').hidden = false;
-        attachSock(s); sendRec();
-        ph.loop = setInterval(tick, 50);
-        lockScreen();
-      } catch (e) { cleanup(); q('#ph-start').disabled = false; perr(e.message || 'Не удалось подключиться.'); }
-    };
-
-    q('#ph-stop').onclick = async () => {
-      if (ph.stopping) return;
-      ph.stopping = true; ph.live = false; clearInterval(ph.loop);
-      const blob = await new Promise((res) => { ph.rec.onstop = () => res(new Blob(ph.chunks, { type: ph.mime || 'audio/webm' })); try { ph.rec.stop(); } catch { res(new Blob(ph.chunks, { type: ph.mime || 'audio/webm' })); } });
-      const dur = Date.now() - ph.t0;
-      if (ph.sock) ph.sock.send({ t: 'relay', data: { k: 'rec-stop', dur } });
-      ph.stream.getTracks().forEach((t) => t.stop());
-      try { ph.pc && ph.pc.close(); } catch { /* закрыт */ }
-      try { ph.wake && ph.wake.release(); } catch { /* нет блокировки */ }
-      ph.blob = blob;
-      q('#ph-live').hidden = true; q('#ph-done').hidden = false;
-      q('#ph-done-s').textContent = 'Запись ' + mmss(dur) + ', ' + fmtSize(blob.size) + '. Не закрывайте страницу.';
-      upload();
-    };
-
-    function upload() {
-      q('#ph-up-err').hidden = true; q('#ph-retry').hidden = true; q('#ph-done-t').textContent = 'Отправляю запись на компьютер';
-      const x = new XMLHttpRequest();
-      x.open('PUT', 'api/upload/' + ph.code);
-      x.setRequestHeader('X-Requested-With', 'mic');
-      x.setRequestHeader('Content-Type', (ph.blob.type || 'audio/webm').split(';')[0]);
-      x.upload.onprogress = (e) => {
-        if (!e.lengthComputable) return;
-        const p = Math.round(e.loaded / e.total * 100);
-        q('#ph-bar').style.width = p + '%';
-        if (ph.sock && p % 5 === 0) ph.sock.send({ t: 'relay', data: { k: 'progress', p } });
-      };
-      x.onload = () => {
-        if (x.status === 200) {
-          q('#ph-bar').style.width = '100%';
-          q('#ph-done-t').textContent = 'Запись передана на компьютер';
-          q('#ph-done-s').textContent = 'Можно закрывать страницу.';
-          ph.blob = null; busy.phone = false;
-          q('#ph-new').hidden = false;
-        } else {
-          let m = 'Не удалось отправить.'; try { m = JSON.parse(x.responseText).error || m; } catch { /* не JSON */ }
-          failUp(m);
-        }
-      };
-      x.onerror = () => failUp('Нет связи с сервером. Запись сохранена на телефоне, отправьте её ещё раз.');
-      x.send(ph.blob);
-    }
-    function failUp(m) { const e = q('#ph-up-err'); e.textContent = m; e.hidden = false; q('#ph-retry').hidden = false; q('#ph-done-t').textContent = 'Запись не отправлена'; }
-    q('#ph-retry').onclick = upload;
-    q('#ph-new').onclick = () => { cleanup(); route(); };
-
-    return () => { ph.dead = true; document.removeEventListener('visibilitychange', onVis); window.removeEventListener('beforeunload', onUnload); cleanup(); busy.phone = false; };
-  }
-
-  /* ---------- компьютер ---------- */
-  function mountPC(el) {
-    el.innerHTML =
-      '<div class="grid2"><div class="panel"><h2>Сеанс</h2><div><button class="btn primary" id="pc-new" type="button">Новый сеанс</button></div>' +
-      '<div id="pc-sess" class="stack" hidden><div class="code mono" id="pc-code"></div><div class="qr" id="pc-qr" aria-label="QR-код для телефона"></div>' +
-      '<div class="row"><input id="pc-link" type="text" readonly aria-label="Ссылка для телефона"><button class="btn" id="pc-copy" type="button">Копировать</button></div>' +
-      '<p><span class="pill p-muted" id="pc-state"></span></p><p class="muted small">Код одноразовый и действует 10 минут. На телефоне откройте ссылку или наведите камеру на QR-код и войдите под своей учётной записью.</p></div></div>' +
-      '<div class="panel"><h2>Запись</h2><fieldset><legend>Режим</legend>' +
-      '<label class="chk"><input type="radio" name="mode" value="screen" checked> Экран + звук телефона</label><label class="chk"><input type="radio" name="mode" value="audio"> Только звук</label>' +
-      '<label class="chk"><input type="checkbox" id="pc-listen"> Слушать звук телефона в колонках</label><label class="chk"><input type="checkbox" id="pc-mic"> Добавить микрофон компьютера</label><label class="chk"><input type="checkbox" id="pc-tab"> Звук вкладки или системы</label></fieldset>' +
-      '<video class="preview-v" id="pc-video" muted playsinline hidden></video><canvas id="pc-cv" aria-label="Волны входящего звука"></canvas>' +
-      '<div class="livehead"><span class="rec" id="pc-rec" hidden><i></i>ЗАПИСЬ</span><span class="timer mono" id="pc-time">00:00</span></div>' +
-      '<div class="row"><button class="btn primary" id="pc-start" type="button" disabled>Старт</button><button class="btn" id="pc-pause" type="button" disabled>Пауза</button><button class="btn danger" id="pc-stop" type="button" disabled>Стоп</button></div>' +
-      '<p class="muted small" id="pc-note"></p>' +
-      '<div class="done" id="pc-done" hidden><strong id="pc-done-t"></strong><div class="row"><a class="btn primary" id="pc-dl-video" href="#" download>Скачать видео</a><a class="btn" id="pc-dl-track" href="#" hidden>Скачать чистую дорожку</a></div>' +
-      '<div id="pc-wait" class="muted small"></div><div class="bar" id="pc-prog" hidden><div id="pc-prog-b"></div></div>' +
-      '<div id="pc-cmd-box" hidden><p class="small">Совместить видео и чистую дорожку без потери качества (нужен ffmpeg):</p><pre id="pc-cmd"></pre><button class="btn" id="pc-cmd-copy" type="button">Копировать команду</button></div></div>' +
-      '<p class="muted small">Чтобы телефон работал микрофоном в Zoom или Telegram, нужен виртуальный аудиокабель: VB-Cable (Windows), BlackHole (Mac) или виртуальное устройство PipeWire (Linux).</p></div></div>';
-    const q = (s) => $(s, el);
-    const S = { sock: null, code: '', rtc: null, iceQ: [], ctx: null, analyser: null, buf: null, remote: null, audioEl: null, remoteSrc: null, dest: null, offset: 0, hist: [], phoneRec: null, phoneState: 'none', rtcOk: false, dead: false, closing: false,
-      rec: { on: false, paused: false, t0: 0, acc: 0, usedPause: false, pcStart: 0, name: '', mime: '' }, recorder: null, chunks: [], display: null, mic: null, track: null, videoUrl: '', loop: 0 };
-
-    const note = (m) => { q('#pc-note').textContent = m || ''; };
-    function setPill() {
-      const p = q('#pc-state'); if (!p) return;
-      const map = {
-        wait: ['Ждём телефон', 'p-warn'], joining: ['Телефон подключается…', 'p-warn'], ok: ['Телефон подключён, звук идёт', 'p-ok'],
-        nolive: ['Телефон на связи, но живой звук не соединился. Чистая дорожка придёт после остановки', 'p-warn'], left: ['Телефон отключился', 'p-muted'], lost: ['Связь с сервером потеряна, переподключаюсь…', 'p-warn'],
-      };
-      let k = 'wait';
-      if (S.phoneState === 'left') k = 'left';
-      else if (S.phoneState === 'joined') k = S.rtcOk ? 'ok' : (S.rtc && ['failed', 'disconnected'].includes(S.rtc.connectionState) ? 'nolive' : 'joining');
-      if (S.lost) k = 'lost';
-      p.textContent = map[k][0]; p.className = 'pill ' + map[k][1];
-    }
-    function updButtons() {
-      const has = !!S.code, r = S.rec;
-      q('#pc-start').disabled = !has || r.on;
-      q('#pc-pause').disabled = !r.on; q('#pc-pause').textContent = r.paused ? 'Продолжить' : 'Пауза';
-      q('#pc-stop').disabled = !r.on;
-      q('#pc-rec').hidden = !(r.on && !r.paused);
-      busy.pc = r.on;
-      if (!r.on) note(has ? (S.rtcOk ? 'Телефон подключён. Нажмите «Старт».' : 'Можно начинать: если живой звук не подключится, чистая дорожка придёт с телефона после остановки.') : 'Сначала создайте сеанс.');
-    }
-
-    function ensureAudio() {
-      if (!S.ctx) { S.ctx = newCtx(); S.analyser = S.ctx.createAnalyser(); S.analyser.fftSize = 1024; S.buf = new Uint8Array(S.analyser.fftSize); }
-      if (S.ctx.state === 'suspended') S.ctx.resume();
-    }
-    function attachRemote(stream) {
-      ensureAudio();
-      S.remote = stream;
-      if (!S.audioEl) { S.audioEl = new Audio(); S.audioEl.autoplay = true; }
-      S.audioEl.srcObject = stream; S.audioEl.muted = !q('#pc-listen').checked; S.audioEl.play().catch(() => {});
-      try { S.remoteSrc && S.remoteSrc.disconnect(); } catch { /* не подключён */ }
-      S.remoteSrc = S.ctx.createMediaStreamSource(stream);
-      S.remoteSrc.connect(S.analyser);
-      if (S.dest) S.remoteSrc.connect(S.dest);
-    }
-    q('#pc-listen').onchange = (e) => { if (S.audioEl) S.audioEl.muted = !e.target.checked; };
-
-    async function handleOffer(sdp) {
-      try { S.rtc && S.rtc.close(); } catch { /* закрыт */ }
-      const rtc = new RTCPeerConnection({ iceServers: cfg.iceServers });
-      S.rtc = rtc; S.iceQ = []; S.rtcOk = false;
-      rtc.ontrack = (e) => attachRemote(e.streams[0] || new MediaStream([e.track]));
-      rtc.onicecandidate = (e) => { if (e.candidate && S.sock) S.sock.send({ t: 'relay', data: { k: 'ice', c: e.candidate } }); };
-      rtc.onconnectionstatechange = () => { S.rtcOk = rtc.connectionState === 'connected'; setPill(); updButtons(); };
-      await rtc.setRemoteDescription(sdp);
-      for (const c of S.iceQ) await rtc.addIceCandidate(c).catch(() => {});
-      S.iceQ = [];
-      const ans = await rtc.createAnswer(); await rtc.setLocalDescription(ans);
-      S.sock.send({ t: 'relay', data: { k: 'answer', sdp: rtc.localDescription } });
-    }
-
-    function attachSock(s) {
-      S.sock = s; S.lost = false;
-      s.on('peer', (m) => { if (m.role === 'phone') { S.phoneState = m.state; if (m.state === 'left') S.rtcOk = false; setPill(); updButtons(); } });
-      s.on('relay', (m) => {
-        const d = m.data || {};
-        if (d.k === 'offer') handleOffer(d.sdp).catch(() => toast('Не удалось принять звук с телефона'));
-        else if (d.k === 'ice') { if (S.rtc && S.rtc.remoteDescription) S.rtc.addIceCandidate(d.c).catch(() => {}); else S.iceQ.push(d.c); }
-        else if (d.k === 'rec-start') { S.phoneRec = { start: d.s, type: d.type || '', stop: null }; }
-        else if (d.k === 'rec-stop') { if (S.phoneRec) S.phoneRec.stop = d.dur; showWait('Телефон остановил запись и отправляет файл…'); }
-        else if (d.k === 'progress' && !S.track) { q('#pc-prog').hidden = false; q('#pc-prog-b').style.width = d.p + '%'; }
-      });
-      s.on('uploaded', (m) => trackReady(m));
-      s.on('denied', () => { toast('Доступ закрыт администратором'); });
-      s.onclose = () => { if (S.dead || S.closing) return; S.lost = true; S.rtcOk = false; setPill(); reconnect(); };
-      setPill();
-    }
-    function reconnect() {
-      setTimeout(async () => {
-        if (S.dead || S.closing || !S.code) return;
-        try { const s = await joinSock('pc', S.code); attachSock(s); } catch (e) { if (/Такого сеанса|Код истёк/.test(e.message)) { S.lost = false; S.code = ''; q('#pc-sess').hidden = true; updButtons(); toast('Сеанс завершён. Создайте новый.'); return; } reconnect(); }
-      }, 3000);
-    }
-
-    async function newSession() {
-      if (S.rec.on) return toast('Сначала остановите запись.');
-      q('#pc-new').disabled = true;
-      try {
-        cfg = cfg || await api('GET', 'api/config');
-        ensureAudio();
-        teardownSession();
-        const j = await api('POST', 'api/pair/new');
-        const s = await joinSock('pc', j.code);
-        S.code = j.code; S.phoneState = 'none'; S.phoneRec = null; S.rtcOk = false; S.track = null; S.closing = false;
-        attachSock(s);
-        S.offset = await syncClock(s);
-        const url = location.href.split('#')[0] + '#phone=' + j.code;
-        q('#pc-code').textContent = j.code.slice(0, 3) + ' ' + j.code.slice(3);
-        q('#pc-link').value = url;
-        try {
-          const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
-          q('#pc-qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
-        } catch { q('#pc-qr').textContent = 'QR-код недоступен'; }
-        q('#pc-sess').hidden = false; q('#pc-done').hidden = true;
-        setPill(); updButtons();
-      } catch (e) { toast(e.message); }
-      q('#pc-new').disabled = false;
-    }
-    function teardownSession() {
-      S.closing = true;
-      if (S.sock) S.sock.close();
-      try { S.rtc && S.rtc.close(); } catch { /* закрыт */ }
-      S.sock = null; S.rtc = null; S.rtcOk = false;
-    }
-    q('#pc-new').onclick = newSession;
-    q('#pc-copy').onclick = async () => {
-      const i = q('#pc-link');
-      try { await navigator.clipboard.writeText(i.value); toast('Ссылка скопирована'); } catch { i.select(); toast('Ссылка выделена, нажмите Ctrl+C'); }
-    };
-
-    /* --- запись --- */
-    function pickMime(list) { return list.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || ''; }
-    function elapsed() { const r = S.rec; return r.acc + (r.on && !r.paused ? Date.now() - r.t0 : 0); }
-
-    q('#pc-start').onclick = async () => {
-      const mode = el.querySelector('input[name=mode]:checked').value;
-      if (!window.MediaRecorder) return toast('Этот браузер не поддерживает запись. Откройте портал в Chrome, Edge или Firefox.');
-      if (mode === 'screen' && !(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) return toast('Запись экрана недоступна в этом браузере. Выберите режим «Только звук» или откройте портал на компьютере.');
-      ensureAudio();
-      S.dest = S.ctx.createMediaStreamDestination();
-      if (S.remote) { S.remoteSrc.connect(S.dest); }
-      let videoTracks = [];
-      try {
-        if (mode === 'screen') {
-          S.display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: q('#pc-tab').checked });
-          videoTracks = S.display.getVideoTracks();
-          if (S.display.getAudioTracks().length) S.ctx.createMediaStreamSource(new MediaStream(S.display.getAudioTracks())).connect(S.dest);
-          videoTracks[0].onended = () => stopRec('Захват экрана остановлен');
-        }
-        if (q('#pc-mic').checked) {
-          S.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-          S.ctx.createMediaStreamSource(S.mic).connect(S.dest);
-        }
-      } catch (e) { releaseStreams(); return toast(e && e.name === 'NotAllowedError' ? 'Доступ не разрешён.' : 'Не удалось начать: ' + (e && e.message || 'ошибка')); }
-      const stream = new MediaStream([...videoTracks, ...S.dest.stream.getAudioTracks()]);
-      const mime = mode === 'screen' ? pickMime(['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']) : pickMime(['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm']);
-      S.recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-      S.chunks = [];
-      S.recorder.ondataavailable = (e) => { if (e.data && e.data.size) S.chunks.push(e.data); };
-      S.recorder.onstop = finalize;
-      const ext = /mp4/.test(mime) ? 'mp4' : 'webm';
-      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      Object.assign(S.rec, { on: true, paused: false, acc: 0, t0: Date.now(), usedPause: false, pcStart: Date.now() + S.offset, mime: mime || (mode === 'screen' ? 'video/webm' : 'audio/webm'), name: (mode === 'screen' ? 'screen-' : 'audio-') + stamp + '.' + ext });
-      S.recorder.start(1000);
-      const v = q('#pc-video');
-      if (videoTracks.length) { v.srcObject = new MediaStream(videoTracks); v.hidden = false; v.play().catch(() => {}); } else v.hidden = true;
-      q('#pc-done').hidden = true;
-      el.querySelectorAll('input[name=mode],#pc-mic,#pc-tab').forEach((i) => { i.disabled = true; });
-      updButtons(); note('Идёт запись. Чистая дорожка пишется на телефоне.');
-    };
-    q('#pc-pause').onclick = () => {
-      const r = S.rec; if (!r.on || !S.recorder) return;
-      if (r.paused) { S.recorder.resume(); r.paused = false; r.t0 = Date.now(); }
-      else { S.recorder.pause(); r.acc += Date.now() - r.t0; r.paused = true; r.usedPause = true; note('После паузы видео и чистую дорожку придётся совмещать вручную: время паузы в видео не пишется.'); }
-      updButtons();
-    };
-    function stopRec() { if (S.rec.on && S.recorder && S.recorder.state !== 'inactive') { S.rec.acc = elapsed(); S.rec.on = false; S.recorder.stop(); } }
-    q('#pc-stop').onclick = () => stopRec();
-    function releaseStreams() {
-      [S.display, S.mic].forEach((st) => st && st.getTracks().forEach((t) => t.stop()));
-      S.display = null; S.mic = null;
-      try { S.remoteSrc && S.dest && S.remoteSrc.disconnect(S.dest); } catch { /* не подключён */ }
-      S.dest = null;
-    }
-    function finalize() {
-      releaseStreams();
-      const r = S.rec; r.on = false; r.paused = false;
-      el.querySelectorAll('input[name=mode],#pc-mic,#pc-tab').forEach((i) => { i.disabled = false; });
-      q('#pc-video').hidden = true; q('#pc-video').srcObject = null;
-      const blob = new Blob(S.chunks, { type: r.mime });
-      if (S.videoUrl) URL.revokeObjectURL(S.videoUrl);
-      S.videoUrl = URL.createObjectURL(blob);
-      const a = q('#pc-dl-video'); a.href = S.videoUrl; a.download = r.name; a.textContent = 'Скачать ' + (/^audio/.test(r.mime) ? 'звук' : 'видео');
-      q('#pc-done-t').textContent = 'Запись готова: ' + mmss(r.acc) + ', ' + fmtSize(blob.size);
-      q('#pc-done').hidden = false;
-      q('#pc-time').textContent = '00:00';
-      if (S.track) trackReady(S.track); else showWait('Ждём чистую дорожку с телефона. Телефон отправит её после нажатия «Стоп».');
-      updButtons();
-    }
-    function showWait(t) { q('#pc-wait').textContent = t; }
-    function ffmpegCmd(ext) {
-      const r = S.rec, pr = S.phoneRec;
-      if (!pr || !pr.start || !r.pcStart || r.usedPause) return '';
-      const d = (r.pcStart - pr.start) / 1000;
-      const aud = d >= 0 ? '-ss ' + d.toFixed(3) + ' -i phone-track-' + S.code + '.' + ext : '-itsoffset ' + (-d).toFixed(3) + ' -i phone-track-' + S.code + '.' + ext;
-      return 'ffmpeg -i ' + r.name + ' ' + aud + ' -map 0:v -map 1:a -c copy result.mkv';
-    }
-    function trackReady(m) {
-      S.track = m;
-      const a = q('#pc-dl-track'); a.href = 'api/track/' + S.code; a.download = ''; a.hidden = false;
-      q('#pc-prog').hidden = true;
-      showWait('Чистая дорожка с телефона получена (' + fmtSize(m.size) + '). Файл на сервере хранится недолго, скачайте его сейчас.');
-      if (S.rec.name && !/^audio/.test(S.rec.mime)) {
-        const c = ffmpegCmd(m.ext || 'webm');
-        q('#pc-cmd-box').hidden = !c; q('#pc-cmd').textContent = c;
-      }
-      q('#pc-done').hidden = false;
-    }
-    q('#pc-cmd-copy').onclick = async () => { try { await navigator.clipboard.writeText(q('#pc-cmd').textContent); toast('Команда скопирована'); } catch { toast('Выделите команду и скопируйте'); } };
-
-    S.loop = setInterval(() => {
-      if (S.analyser && S.remote) { S.hist.push(levelOf(S.analyser, S.buf)); } else S.hist.push(0.02);
-      if (S.hist.length > WAVE_N) S.hist.shift();
-      drawWave(q('#pc-cv'), S.hist, WAVE_N);
-      if (S.rec.on) q('#pc-time').textContent = mmss(elapsed());
-    }, 50);
-    const onUnload = (e) => { if (S.rec.on) { e.preventDefault(); e.returnValue = ''; } };
-    window.addEventListener('beforeunload', onUnload);
-    updButtons();
-
-    return () => {
-      S.dead = true; clearInterval(S.loop); window.removeEventListener('beforeunload', onUnload);
-      try { S.recorder && S.recorder.state !== 'inactive' && S.recorder.stop(); } catch { /* остановлен */ }
-      releaseStreams(); teardownSession();
-      try { S.ctx && S.ctx.close(); } catch { /* закрыт */ }
-      if (S.videoUrl) URL.revokeObjectURL(S.videoUrl);
-      busy.pc = false;
-    };
-  }
-
-  /* ---------- помощь ---------- */
-  function mountHelp(el) {
-    el.innerHTML =
-      '<div class="panel"><h2>Как записать</h2><ol class="steps">' +
-      '<li>На компьютере откройте вкладку «Компьютер» и нажмите «Новый сеанс». Появятся код и QR-код.</li>' +
-      '<li>На телефоне наведите камеру на QR-код (или введите код на вкладке «Телефон») и войдите под своей учётной записью.</li>' +
-      '<li>Нажмите «Начать передачу» и разрешите доступ к микрофону. Должны появиться волны звука и красная метка записи.</li>' +
-      '<li>На компьютере выберите режим и нажмите «Старт». Закончив, нажмите «Стоп» на компьютере, затем «Стоп» на телефоне.</li>' +
-      '<li>Скачайте видео и чистую дорожку с телефона. Видео уже содержит живой звук, чистая дорожка лучше по качеству.</li></ol>' +
-      '<p class="muted small">Не блокируйте экран телефона и не сворачивайте браузер, пока идёт запись. Звук на сервере не сохраняется: файл с телефона хранится только до скачивания, но не дольше двух часов.</p></div>' +
-      '<div class="panel"><h2>Сертификат на телефоне</h2><p class="muted small">Нужен только если портал открыт во внутренней сети или по VPN с самописным сертификатом. Без него телефон пишет «соединение не защищено» и не включает микрофон. Файл ca.crt можно скачать на странице входа, если администратор его загрузил, или получить от администратора.</p>' +
-      '<div class="grid2"><div><h3>iPhone</h3><ol class="steps"><li>Откройте ca.crt в Safari по ссылке, нажмите «Разрешить» и «Закрыть».</li><li>«Настройки», вверху «Профиль загружен», «Установить», код-пароль, ещё раз «Установить».</li><li>«Основные → Об этом устройстве → Доверие сертификатов», включите переключатель.</li><li>Откройте адрес портала в Safari. Предупреждения быть не должно.</li></ol></div>' +
-      '<div><h3>Android</h3><ol class="steps"><li>Сохраните ca.crt в память телефона.</li><li>«Настройки → Безопасность → Шифрование и учётные данные → Установить сертификат → Сертификат ЦС». Названия зависят от производителя.</li><li>Подтвердите предупреждение и выберите файл.</li><li>Перезапустите Chrome и откройте адрес портала.</li></ol></div></div></div>' +
-      '<div class="panel"><h2>Если что-то не работает</h2><ul class="notes"><li><b>«Соединение не защищено»:</b> не установлен сертификат или не включено доверие.</li><li><b>Нет запроса на микрофон:</b> адрес открыт без https://.</li><li><b>Звук пропадает:</b> заблокировался экран телефона или браузер свёрнут.</li><li><b>Живой звук не соединился:</b> телефон и компьютер в разных сетях. Запись всё равно идёт на телефоне, дорожка придёт после остановки.</li><li><b>«Срок доступа закончился»:</b> попросите администратора продлить доступ.</li></ul></div>';
-    return () => {};
-  }
-
-  /* ---------- запуск ---------- */
-  async function boot() {
-    try { await refreshMe(); } catch { me = null; }
-    route();
-    setInterval(async () => {
-      if (!me) return;
-      const prev = me.status;
-      try { await refreshMe(); } catch (e) { if (e.status === 401) { me = null; if (!busy.phone && !busy.pc) route(); } return; }
-      if (!me) { route(); return; }
-      renderWho();
-      if (me.status !== prev && !(busy.phone || busy.pc)) route();
-    }, 20000);
-  }
-  boot();
-})();
+// Reliable, bounded peer-to-peer backup transfer. Server never sees these bytes.
+let backupChannel=null,backupSend=null,backupReceive=null,backupWire=Promise.resolve(),backupTimer=null;
+const backupHash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+const backupDelay=ms=>new Promise(r=>setTimeout(r,ms));
+function backupJSON(d){if(backupChannel?.readyState==='open')backupChannel.send(JSON.stringify(d))}
+function setupBackupChannel(ch){backupChannel=ch;backupSend=null;backupReceive=null;backupWire=Promise.resolve();ch.binaryType='arraybuffer';ch.onopen=()=>{if(ch===backupChannel){if(role==='phone')backupPump();else if($('transferStatus'))$('transferStatus').textContent='Прямой канал резервной дорожки готов'}};ch.onclose=()=>{if(ch===backupChannel){backupSend=null;backupReceive=null;if(role==='pc'&&$('transferStatus'))$('transferStatus').textContent='Канал закрыт · полученные фрагменты сохранены'}};ch.onmessage=e=>{backupWire=backupWire.then(()=>{if(ch===backupChannel)return backupMessage(e.data,ch)}).catch(err=>{toast('Резервная дорожка: '+err.message);if(ch===backupChannel)ch.close()})};}
+async function backupMessage(data,ch){if(role==='phone'){if(typeof data!=='string')return;let d=JSON.parse(data);if(d.t==='ack'&&backupMeta&&d.id===backupMeta.id&&Number.isSafeInteger(d.next)&&d.next>=0&&d.next<=backupMeta.count){if(!backupSend||backupSend.id!==d.id)return;backupSend.next=d.next;backupSend.waiting=false;backupSend.last=Date.now();if($('backupStatus'))$('backupStatus').textContent=`На ПК: ${d.next} из ${backupMeta.count} фрагментов`;backupPump()}else if(d.t==='done'&&d.id===backupMeta?.id){$('backupStatus').textContent='Резервная дорожка передана на ПК. Копия осталась на телефоне.';if(backupSend)backupSend.done=true}return}
+ if(typeof data==='string'){let d=JSON.parse(data);if(d.t==='init'){if(!/^[0-9a-f-]{36}$/.test(d.id)||typeof d.name!=='string'||d.name.length>180||!/^audio\/(mp4|webm|ogg)(;.*)?$/.test(d.mime))throw Error('Некорректное описание дорожки');let id='phone-'+me.local_id+'-'+d.id;let m=await LocalMedia.get(id);if(!m)m=await LocalMedia.create({id,name:'Телефон_'+d.name,mime:d.mime,count:0,size:0,state:'receiving',created:Date.now(),phoneCreated:Number(d.created)||0,pcCreated:Date.now(),owner:me.local_id});backupReceive={id:d.id,meta:m,part:null};backupJSON({t:'ack',id:d.id,next:m.count});return}
+  if(!backupReceive||d.id!==backupReceive.id)return;let r=backupReceive;if(d.t==='chunk'){if(d.seq!==r.meta.count||!Number.isSafeInteger(d.size)||d.size<=0||d.size>8*1024**2||!/^[0-9a-f]{64}$/.test(d.hash))throw Error('Неверный фрагмент');r.part={size:d.size,hash:d.hash,received:0,parts:[]}}else if(d.t==='end'){if(r.part||d.count!==r.meta.count||d.size!==r.meta.size)throw Error('Неполная дорожка');await LocalMedia.mark(r.meta,'finished');backupJSON({t:'done',id:d.id});$('transferStatus').textContent='Резервная дорожка получена · '+size(r.meta.size);recovery()}return}
+ let r=backupReceive,p=r?.part;if(!p||!(data instanceof ArrayBuffer)||p.received+data.byteLength>p.size)throw Error('Неверный объём передачи');p.parts.push(data);p.received+=data.byteLength;if(p.received===p.size){let blob=new Blob(p.parts,{type:r.meta.mime});if(await backupHash(await blob.arrayBuffer())!==p.hash)throw Error('Контрольная сумма фрагмента не совпала');await LocalMedia.append(r.meta,blob);r.part=null;backupJSON({t:'ack',id:r.id,next:r.meta.count});$('transferStatus').textContent='Получено на ПК: '+size(r.meta.size);recovery()}
+}
+function backupPump(){if(role!=='phone'||!backupMeta||backupChannel?.readyState!=='open')return;let ch=backupChannel,m=backupMeta;if(!backupSend||backupSend.id!==m.id){backupSend={id:m.id,next:0,waiting:true,last:Date.now(),done:false};backupJSON({t:'init',id:m.id,name:m.name,mime:m.mime,created:m.created});clearTimeout(backupTimer);backupTimer=setTimeout(()=>{if(backupSend?.waiting&&Date.now()-backupSend.last>10000){backupSend=null;backupPump()}},12000);return}let s=backupSend;if(s.waiting||s.busy||s.done)return;if(s.next>=m.count){if(m.state==='finished'){backupJSON({t:'end',id:m.id,count:m.count,size:m.size});s.waiting=true}return}s.busy=true;(async()=>{let b=await LocalMedia.read(m.id,s.next);if(!b)throw Error('Локальный фрагмент не найден');let bytes=await b.arrayBuffer(),hash=await backupHash(bytes);if(ch!==backupChannel||ch.readyState!=='open')return;let seq=s.next;s.waiting=true;s.last=Date.now();backupJSON({t:'chunk',id:m.id,seq,size:b.size,hash});for(let off=0;off<bytes.byteLength;off+=16384){while(ch.bufferedAmount>65536&&ch.readyState==='open')await backupDelay(100);if(ch!==backupChannel||ch.readyState!=='open')return;ch.send(bytes.slice(off,off+16384));await backupDelay(180)}clearTimeout(backupTimer);backupTimer=setTimeout(()=>{if(backupSend===s&&s.waiting){ch.close();signal({type:'hello'})}},15000)})().catch(e=>{toast(e.message);ch.close()}).finally(()=>{s.busy=false;if(!s.waiting&&backupSend===s)backupPump()})}
+async function phoneRecovery(){let host=$('phoneRecovery');if(!host)return;try{let rows=(await LocalMedia.list()).filter(m=>m.name.startsWith('Резерв_'));host.replaceChildren();for(let m of rows){if(m.id===backupMeta?.id&&backupRecorder)continue;let b=document.createElement('button');b.textContent='Скачать '+m.name+' · '+size(m.size);b.onclick=()=>LocalMedia.save(m,null).catch(e=>toast(e.message));host.append(b)}}catch(e){host.textContent='Локальные фрагменты недоступны: '+e.message}}
+function statusLabel(s){return {active:'Активен',blocked:'Заблокирован',pending:'Ожидает',expired:'Истёк'}[s]||s}
+async function admin(){let d=await api('admin');root.innerHTML=`<div class="heading"><div><div class="eyebrow">Управление / Портал</div><h1>Администрирование</h1><p class="muted">Пользователи и доступ. Без доступа к их медиаданным.</p></div><a href="./">Вернуться в студию</a></div><div class="stats">${[['Всего',d.users.length],['Активны',d.users.filter(x=>x.status==='active').length],['Ожидают',d.users.filter(x=>x.status==='pending').length],['Заблокированы',d.users.filter(x=>x.status==='blocked').length],['Истекли',d.users.filter(x=>x.status==='expired').length],['Записи',d.active],['Подключения',d.connections]].map(([l,n])=>`<div class="stat"><small>${l}</small><strong>${n}</strong></div>`).join('')}</div><div class="stack"><section class="card"><div class="cardhead"><h2>Пользователи</h2><span class="tag">${d.users.length} аккаунтов</span></div><div class="formgrid"><label class="field">Поиск<input id="search" placeholder="Email"></label><label class="field">Статус<select id="filter"><option value="">Все</option><option value="active">Активные</option><option value="pending">Ожидают</option><option value="blocked">Заблокированы</option><option value="expired">Истёкшие</option></select></label><label class="field">Сортировка<select id="sortUsers"><option value="new">Сначала новые</option><option value="email">По email</option><option value="until">По сроку доступа</option></select></label></div><div class="row"><button id="userPrev">Назад</button><span id="userPage" class="muted"></span><button id="userNext">Далее</button></div><div class="tablewrap"><table><thead><tr><th>Email</th><th>Статус</th><th>Доступ до</th><th>Записей</th><th>Последний вход</th><th>Действия</th></tr></thead><tbody id="users"></tbody></table></div></section><div class="grid"><section class="card"><h2>Приглашения</h2><div class="formgrid"><label class="field">Количество использований (-1 без лимита)<input type="number" id="uses" value="1"></label><label class="field">Срок ссылки (дни, 0 бессрочно)<input type="number" id="ttl" value="7"></label><label class="field">Срок доступа (дни, 0 бессрочно)<input type="number" id="days" value="30"></label></div><button class="primary" id="invite">Создать ссылку</button><label class="field">Новая ссылка<input id="inviteUrl" readonly></label><div class="row" id="inviteQR" hidden><div class="qr"><img id="inviteImage" alt="QR приглашения"></div><button id="inviteCopy">Копировать</button></div><div id="invites"></div></section><section class="card"><h2>Настройки</h2><label class="field">Название<input id="title" value="${esc(d.settings.title)}"></label><label class="field">Регистрация<select id="registration"><option value="approval">Ручное одобрение</option><option value="invite">Только приглашения</option><option value="closed">Закрыта</option></select></label><label class="field">Пароль<select id="passwordPolicy"><option value="strong">От 12 символов</option><option value="pin">6 цифр (пониженная безопасность)</option></select></label><div class="formgrid"><label class="field">Лимит записи, мин<input id="minutes" type="number" value="${d.settings.minutes}"></label><label class="field">Пробный доступ, дней<input id="trial" type="number" value="${d.settings.trial}"></label></div><label class="field">Часовой пояс<input id="timezone" value="${esc(d.settings.timezone)}"></label><button id="saveSettings" class="primary">Сохранить</button></section></div><section class="card"><h2>Журнал действий</h2><div class="tablewrap"><table><thead><tr><th>Дата</th><th>Кто</th><th>Действие</th><th>Объект</th></tr></thead><tbody>${d.audit.map(x=>`<tr><td>${date(x.ts)}</td><td>${esc(x.actor)}</td><td>${esc(x.action)}</td><td>${esc(x.target)}</td></tr>`).join('')}</tbody></table></div></section></div>`;let pageIndex=0,pageSize=15;function render(){let rows=d.users.filter(u=>u.email.includes($('search').value.toLowerCase())&&(!$('filter').value||u.status===$('filter').value));let sort=$('sortUsers').value;if(sort==='email')rows.sort((a,b)=>a.email.localeCompare(b.email));if(sort==='until')rows.sort((a,b)=>(a.until??Infinity)-(b.until??Infinity));let pages=Math.max(1,Math.ceil(rows.length/pageSize));pageIndex=Math.min(pageIndex,pages-1);$('userPage').textContent=`Страница ${pageIndex+1} из ${pages} · ${rows.length}`;$('userPrev').disabled=pageIndex===0;$('userNext').disabled=pageIndex===pages-1;rows=rows.slice(pageIndex*pageSize,(pageIndex+1)*pageSize);$('users').innerHTML=rows.map(u=>`<tr><td>${esc(u.email)} ${u.role==='admin'?'(админ)':''}</td><td>${statusLabel(u.status)}</td><td>${u.until?date(u.until):'—'}</td><td>${u.recordings}</td><td>${date(u.last_login)}</td><td>${u.role==='admin'?'Защищён':`<select aria-label="Действие" data-id="${u.id}"><option value="">Выбрать</option><option value="approve">Выдать доступ</option><option value="${u.status==='blocked'?'unblock':'block'}">${u.status==='blocked'?'Разблокировать':'Блокировать'}</option><option value="reset">Сбросить пароль</option><option value="end">Завершить сеанс</option><option value="delete">Удалить</option></select>`}</td></tr>`).join('');$('users').querySelectorAll('select').forEach(el=>el.onchange=async()=>{let op=el.value;if(!op)return;try{let data={op,id:+el.dataset.id};if(op==='approve'){let days=prompt('Дни (0 бессрочно) или конечная дата YYYY-MM-DD','30');if(days===null)return;if(/^\d{4}-\d{2}-\d{2}$/.test(days))data.date=days;else data.days=+days}else if(op==='reset'){let p=prompt('Новый пароль (по политике портала)');if(p===null)return;data.password=p}else if(!confirm('Подтвердить действие?'))return;await api('admin',data);await admin()}catch(e){toast(e.message)}finally{el.value=''}})}$('search').oninput=$('filter').onchange=$('sortUsers').onchange=()=>{pageIndex=0;render()};bind('userPrev',()=>{pageIndex--;render()});bind('userNext',()=>{pageIndex++;render()});render();$('registration').value=d.settings.registration;$('passwordPolicy').value=d.settings.password;bind('saveSettings',async()=>{await api('admin',{op:'settings',values:{title:$('title').value,registration:$('registration').value,password:$('passwordPolicy').value,minutes:+$('minutes').value,trial:+$('trial').value,timezone:$('timezone').value}});toast('Настройки сохранены')});bind('invite',async()=>{let r=await api('admin',{op:'invite',uses:+$('uses').value,ttl:+$('ttl').value,days:+$('days').value});$('inviteUrl').value=r.url;$('inviteImage').src=r.qr;$('inviteQR').hidden=false;$('inviteUrl').select();toast('Скопируйте ссылку. Она больше не отображается после обновления.')});bind('inviteCopy',()=>navigator.clipboard.writeText($('inviteUrl').value).then(()=>toast('Скопировано')));for(let inv of d.invites){let el=document.createElement('div');el.className='source';let text=document.createElement('span');text.textContent='Осталось: '+(inv.uses<0?'∞':inv.uses)+' · до '+(inv.expires?date(inv.expires):'бессрочно');let b=document.createElement('button');b.textContent='Отозвать';b.onclick=async()=>{await api('admin',{op:'revoke',token:inv.token});admin()};el.append(text,b);$('invites').append(el)}}
+function help(){root.innerHTML=`<section class="card"><h1>Помощь</h1><p>Выберите источники, подключите телефон, укажите файл, затем начните запись. Chrome/Edge предпочтительны для прямого сохранения. При системном звуке включите передачу звука в диалоге браузера.</p><h2>Конфиденциальность</h2><p>Видео и аудио записываются исключительно на устройствах. Локальные фрагменты остаются в IndexedDB до удаления пользователем. При сбое восстановление не гарантировано: MP4/WebM могут требовать ремонта контейнера.</p><h2>Телефон</h2><p>Доверенный HTTPS обязателен вне localhost. Не блокируйте телефон; Safari может приостанавливать микрофон. Для разных сетей может понадобиться TURN.</p><p>Если телефон пишет «соединение не защищено», сервер работает во внутренней сети со своим сертификатом. Скачайте на телефоне <a href="ca.crt">сертификат</a> и установите его (инструкция в мастере установки, раздел «Инструкции»).</p><h2>Длительная запись</h2><p>Проверьте свободное место и короткую пробную запись. Резервную дорожку можно скачать на телефоне или передать на ПК напрямую. Синхронизация пока не подтверждена измерениями.</p><a href="./">Вернуться в студию</a></section>`}
+(async()=>{try{if(q.has('phone'))return phonePage();if(q.has('register'))return auth(true);try{me=await api('me')}catch(e){if(e.status===401)return auth();throw e}$('profile').textContent=me.email;document.title=me.title+' · Studio';$('logout').hidden=false;bind('logout',async()=>{if(['recording','paused'].includes(state))throw Error('Сначала завершите запись');await api('logout',{});location.href='./'});if(me.status!=='active'){root.innerHTML=`<section class="auth card"><h1>Доступ ограничен</h1><p>${esc(statusLabel(me.status))}. Обратитесь к администратору.</p><h2>Ваши локальные записи</h2><div id="recovery"></div></section>`;await recovery();return}if(q.has('admin'))return await admin();if(q.has('help'))return help();studio()}catch(e){root.textContent='Ошибка: '+e.message}})();

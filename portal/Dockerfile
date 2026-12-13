@@ -1,13 +1,11 @@
-FROM node:22-alpine
-ENV NODE_ENV=production
+FROM python:3.13-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DATA_DIR=/data
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-COPY server.js ./
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt && groupadd -g 10001 studio && useradd -u 10001 -g studio -M studio && mkdir /data && chown studio:studio /data
+COPY server.py .
 COPY public ./public
-RUN mkdir -p /data && chown -R node:node /data /app
-USER node
-VOLUME /data
+USER 10001:10001
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1:3000/healthz || exit 1
-CMD ["node", "server.js"]
+HEALTHCHECK --interval=15s --timeout=4s --retries=5 CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/healthz',timeout=3)"
+CMD ["python","server.py"]

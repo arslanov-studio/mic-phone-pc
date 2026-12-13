@@ -1,77 +1,85 @@
-name: CI
-
+name: build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - name: Тесты API портала
-        working-directory: portal
+          node-version: '22'
+      - name: Зависимости
         run: |
-          npm ci --omit=dev
-          node test/smoke.js
-      - name: Синтаксис скриптов и сборка мастера
+          python -m pip install -r portal/requirements.txt requests playwright
+          python -m playwright install --with-deps chromium
+      - name: Сборка мастера
+        run: python tools/build-installer.py
+      - name: Тесты
         run: |
-          node installer/build.js "$RUNNER_TEMP/mic-portal-installer.html"
-          test -s "$RUNNER_TEMP/mic-portal-installer.html"
-          bash -n installer/uninstall.sh.tpl
-      - name: Сборка Docker-образа (без публикации)
-        run: docker build -t mic-portal:test portal
-
-  image:
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
+          python -I tests/api.py
+          python -I tests/calendar_rules.py
+          python -I tests/caddy_edit.py
+          python -I tests/distribution.py
+          python -I tests/smoke.py
+          python -I tests/wizard_ui.py
+      - name: Проверка Docker-образа (без публикации)
+        run: |
+          docker build -t screenmic-check portal
+          docker run -d --name sm -p 3000:3000 screenmic-check
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:3000/healthz && break || sleep 2; done
+          curl -fsS http://127.0.0.1:3000/healthz
+      - uses: actions/upload-artifact@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: portal
-          push: true
-          tags: |
-            ghcr.io/arslanov-studio/mic-phone-pc:latest
-            ghcr.io/arslanov-studio/mic-phone-pc:${{ github.sha }}
+          name: installer
+          path: dist/ScreenMic-Studio-Installer.html
 
   pages:
+    if: github.ref == 'refs/heads/main'
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Сборка мастера установки
-        run: |
-          mkdir _site
-          node installer/build.js _site/index.html
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: site
+      - run: mv site/ScreenMic-Studio-Installer.html site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: ScreenMic-Studio-Installer.html
+          generate_release_notes: true
