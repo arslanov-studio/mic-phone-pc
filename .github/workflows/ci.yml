@@ -42,6 +42,7 @@ jobs:
           python -I tests/wizard_ui.py
       - name: Проверка Docker-образа (без публикации)
         run: |
+          umask 077
           docker build -t screenmic-check portal
           docker volume create sm-data
           docker run --rm -v sm-data:/data -u 0 screenmic-check chown 10001:10001 /data

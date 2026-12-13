@@ -194,7 +194,7 @@ read -r -s -p 'Повторите пароль: ' PW2 </dev/tty; echo
 if (( ${#PW}<18 )); then groups=0; [[ "$PW" =~ [[:upper:]] ]] && groups=$((groups+1)); [[ "$PW" =~ [[:lower:]] ]] && groups=$((groups+1)); [[ "$PW" =~ [[:digit:]] ]] && groups=$((groups+1)); [[ "$PW" =~ [^[:alnum:]] ]] && groups=$((groups+1)); ((groups>=3)) || fail 'Пароль: 18+ символов или минимум 3 группы символов'; fi
 install -d -m 0755 /opt/screenmic
 mkdir -m 700 "$DIR"; cd "$DIR"; printf '%s\n' "$PROJECT" > .screenmic-instance
-cp -R "$TEMP/portal" "$TEMP/installer" "$TEMP/docs" .; cp installer/manage.sh manage.sh; chmod 700 manage.sh
+cp -R "$TEMP/portal" "$TEMP/installer" "$TEMP/docs" .; chmod -R a+rX portal; cp installer/manage.sh manage.sh; chmod 700 manage.sh
 printf '%s\n' "$VERSION" > VERSION
 cat > .env <<ENV
 COMPOSE_PROJECT_NAME=$PROJECT
