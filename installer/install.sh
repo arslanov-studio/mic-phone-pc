@@ -278,7 +278,8 @@ fi
 TLS=''; if [[ "$TYPE" == local ]]; then TLS='  tls internal'; elif [[ "$TYPE" == public ]]; then TLS=$'  tls {\n    issuer acme {\n      dir https://acme-v02.api.letsencrypt.org/directory\n      profile shortlived\n    }\n  }'; fi
 if [[ "$BASE" == /screenmic/ ]]; then printf 'redir /screenmic /screenmic/ 308\nhandle_path /screenmic/* {\n  reverse_proxy %s\n}\n' "$UPSTREAM" > Caddy.snippet; else printf '%s {\n%s\n  reverse_proxy %s\n}\n' "$ORIGIN" "$TLS" "$UPSTREAM" > Caddy.snippet; fi
 if [[ "$MODE" == own ]]; then
- cp Caddy.snippet Caddyfile; chmod 644 Caddyfile
+ if [[ "$TYPE" != domain ]]; then printf '{\n  default_sni %s\n}\n\n' "$ADDRESS" > Caddyfile; cat Caddy.snippet >> Caddyfile; else cp Caddy.snippet Caddyfile; fi
+ chmod 644 Caddyfile
  BIND="${BIND_IP:-0.0.0.0}"
  cat >> compose.yaml <<YML
   caddy:
