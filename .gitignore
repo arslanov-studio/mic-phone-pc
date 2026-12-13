@@ -3,3 +3,4 @@ data/
 *.zip
 .env
 _site/
+dist/
