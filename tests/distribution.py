@@ -34,7 +34,7 @@ case "$1 $2" in
  'inspect -f') if [[ "$3" == *'range $k'* ]]; then echo proxy-test-net; else echo 'mock Caddy inspect'; fi;;
  'network inspect') if [[ "$4" == *Driver* ]]; then echo bridge; else echo proxy1; fi;;
  'port proxy1') echo '0.0.0.0:443';;
- 'ps -aq'|'volume ls'|'network ls') :;;
+ 'ps -aq'|'volume ls'|'network ls'|'images -q') :;;
  *) echo "Unexpected docker invocation: $*" >&2; exit 99;;
 esac
 '''.replace('case "$1 $2"','case "$1 ${2:-}"')
@@ -72,7 +72,7 @@ case "$1 $2" in
  'inspect -f') if [[ "$3" == *'range $k'* ]]; then echo proxy-test-net; else echo 'mock Caddy inspect'; fi;;
  'network inspect') if [[ "$4" == *Driver* ]]; then echo bridge; else echo proxy1; fi;;
  'port proxy1') echo '0.0.0.0:443';;
- 'ps -aq'|'volume ls'|'network ls') :;;
+ 'ps -aq'|'volume ls'|'network ls'|'images -q') :;;
  *) echo "Unexpected docker invocation: $*" >&2; exit 99;;
 esac
 '''.replace('case "$1 $2"','case "$1 ${2:-}"'))

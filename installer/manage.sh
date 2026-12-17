@@ -46,6 +46,7 @@ restore(){ local f="$1" tmp; [[ "$f" =~ ^backups/[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\.
  mv portal "$tmp/replaced-portal" || exit 1; cp -R "$tmp/portal" portal || exit 1; cp "$tmp/VERSION" VERSION || exit 1; compose up -d --build --wait app
  )
 }
+own_unmodified(){ if [[ -f Caddy.generated ]]; then cmp -s Caddyfile Caddy.generated; else cmp -s Caddyfile Caddy.snippet; fi; }
 cmd=${1:-}; if [[ -z "$cmd" ]]; then echo 'ScreenMic Studio — управление'; select cmd in status start stop restart logs doctor backup certificates reset-admin uninstall; do [[ -n "$cmd" ]] && break; done; fi
 case "$cmd" in
  status) compose ps;; start) compose up -d --wait;; stop) lock; compose stop app;; restart) lock; compose restart app;; logs) compose logs --tail 100 app;; unlock) maintenance off;;
@@ -60,7 +61,7 @@ case "$cmd" in
   caddy_unapply
   if [[ ${2:-} == --purge ]]; then
    # Full purge refuses modified own Caddy: another application may depend on it.
-   if [[ $(cat proxy-mode) == own ]]; then cmp -s Caddyfile Caddy.snippet || { echo 'Собственный Caddy изменён: автоматическое полное удаление запрещено.'; exit 1; }; ask 'Подтвердите, что собственный Caddy не обслуживает другие приложения и его сертификаты можно удалить' || exit 1; fi
+   if [[ $(cat proxy-mode) == own ]]; then own_unmodified || { echo 'Собственный Caddy изменён: автоматическое полное удаление запрещено.'; exit 1; }; ask 'Подтвердите, что собственный Caddy не обслуживает другие приложения и его сертификаты можно удалить' || exit 1; fi
    read -r -p "Введите точное имя $PROJECT для удаления БД и файлов (резервные копии будут перенесены): " answer </dev/tty; [[ "$answer" == "$PROJECT" ]] || exit 1
    backup; BACKROOT=/opt/screenmic-backups; [[ ! -L "$BACKROOT" ]]; if [[ ! -e "$BACKROOT" ]]; then install -d -m 700 "$BACKROOT"; fi; [[ $(stat -c %u "$BACKROOT") == 0 && $(stat -c %a "$BACKROOT") == 700 ]]; saved=$(mktemp -d "$BACKROOT/$PROJECT.XXXXXX"); cp -a backups/. "$saved/"; echo "Резервные копии: $saved"
    # Compose removes only its own non-external resources. Refuse unexpected declared services.
@@ -71,10 +72,11 @@ case "$cmd" in
    for service in $services; do compose rm -sf "$service"; done
    for v in $volumes; do name="${PROJECT}_$v"; if docker volume inspect "$name" >/dev/null 2>&1; then docker volume rm "$name"; fi; done
    name="${PROJECT}_default"; if docker network inspect "$name" >/dev/null 2>&1 && [[ $(docker network inspect -f '{{index .Labels "com.docker.compose.project"}}' "$name") == "$PROJECT" ]]; then docker network rm "$name" || echo 'Сеть используется, оставлена'; fi
+   img="${PROJECT}-app"; if docker image inspect "$img" >/dev/null 2>&1 && [[ $(docker image inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$img") == "$PROJECT" ]]; then docker rmi "$img" >/dev/null || true; fi
    LOCK=0; cd /; [[ -d "$DIR" && ! -L "$DIR" && "$(cat "$DIR/.screenmic-instance")" == "$PROJECT" ]]; rm -rf -- "$DIR"; echo 'Экземпляр удалён; ручные маршруты Caddy удалите самостоятельно.'
   else
    compose rm -sf app; if [[ -f compose.turn.yaml ]]; then compose rm -sf turn; fi
-   if [[ $(cat proxy-mode) == own ]] && cmp -s Caddyfile Caddy.snippet && ask 'Остановить и удалить собственный Caddy (убедитесь, что нет других сайтов)?'; then compose rm -sf caddy; fi
+   if [[ $(cat proxy-mode) == own ]] && own_unmodified && ask 'Остановить и удалить собственный Caddy (убедитесь, что нет других сайтов)?'; then compose rm -sf caddy; fi
    echo 'База и конфигурация сохранены. Ручной маршрут Caddy удалите самостоятельно.'
   fi;;
  *) echo 'status start stop restart logs doctor backup restore update rollback certificates reset-admin uninstall unlock'; exit 2;;

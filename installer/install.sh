@@ -12,6 +12,24 @@ DRY=0; UPDATE=0
 for arg in "$@"; do case "$arg" in --dry-run) DRY=1;; --update) UPDATE=1;; *) echo "Unknown option: $arg" >&2; exit 2;; esac; done
 fail(){ printf 'ОШИБКА: %s\n' "$*" >&2; exit 1; }
 confirm(){ local answer; read -r -p "$1 [y/N] " answer </dev/tty || fail 'Нужен интерактивный SSH'; [[ "$answer" =~ ^[yY]$ ]] || fail 'Отменено'; }
+leftovers(){ # остатки прошлой установки этого же экземпляра: показать и предложить удалить
+ local f="label=com.docker.compose.project=$PROJECT" c v n i
+ c=$(docker ps -aq --filter "$f"); v=$(docker volume ls -q --filter "$f"); n=$(docker network ls -q --filter "$f")
+ i=$({ docker images -q --filter "$f"; docker images -q "$PROJECT-app" 2>/dev/null; } | sort -u)
+ [[ -n "$c$v$n$i" ]] || return 0
+ echo "Найдены остатки прошлой установки $PROJECT:"
+ [[ -z "$c" ]] || docker ps -a --filter "$f" --format '  контейнер {{.Names}}'
+ [[ -z "$v" ]] || docker volume ls --filter "$f" --format '  том {{.Name}} (в нём база и пользователи)'
+ [[ -z "$n" ]] || docker network ls --filter "$f" --format '  сеть {{.Name}}'
+ [[ -z "$i" ]] || echo '  образ приложения'
+ (( ! DRY )) || fail 'Остатки мешают установке. Запустите без --dry-run: скрипт предложит их удалить.'
+ confirm 'Удалить эти остатки (данные в них будут потеряны) и установить заново?'
+ [[ -z "$c" ]] || docker rm -f $c >/dev/null
+ [[ -z "$v" ]] || docker volume rm $v >/dev/null
+ [[ -z "$n" ]] || docker network rm $n >/dev/null || true
+ [[ -z "$i" ]] || docker rmi $i >/dev/null || true
+ echo 'Остатки удалены.'
+}
 [[ "$INSTANCE" =~ ^[a-z][a-z0-9-]{0,23}$ ]] || fail 'Имя экземпляра'
 [[ "$ADDRESS" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$ && "$ADDRESS" != *..* && "$ADDRESS" != *- ]] || fail 'Адрес (IPv4 или DNS)'
 [[ "$TYPE" =~ ^(domain|public|local)$ && "$MODE" =~ ^(auto|own|host|docker)$ && "$BASE" =~ ^(/|/screenmic/)$ && "$REGISTRATION" =~ ^(approval|invite|closed)$ ]] || fail 'Неверный режим'
@@ -163,7 +181,7 @@ echo "План: $PROJECT | $DIR | $ORIGIN$BASE | Caddy: $MODE | HTTP порт: $
 (( DOCKER )) || echo 'Docker будет установлен из официального репозитория; только если отсутствует.'
 if [[ "$TURN_ENABLED" == yes ]]; then echo "TURN: $TURN_BIND:$TURN_PORT, UDP relay $TURN_MIN-$TURN_MAX, firewall не изменяется."; fi
 if (( ! UPDATE && DOCKER )); then
- if [[ -n $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT") || -n $(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT") || -n $(docker network ls -q --filter "label=com.docker.compose.project=$PROJECT") ]]; then fail 'Ресурсы Compose с таким именем уже существуют'; fi
+ leftovers
 fi
 if [[ "$MODE" != own && "$CADDY_EDIT" == auto && "$BASE" == / ]]; then echo 'Caddy: в ваш Caddyfile будет добавлен только наш блок между метками (с копией файла, проверкой и откатом; перезапуска нет).'; elif [[ "$MODE" != own ]]; then echo 'Caddy: настройки не меняются, в конце будет показан фрагмент для ручной вставки.'; fi
 echo 'Чужие контейнеры и firewall не изменяются. Пароль администратора вводится в SSH, не в мастере.'
@@ -279,7 +297,7 @@ TLS=''; if [[ "$TYPE" == local ]]; then TLS='  tls internal'; elif [[ "$TYPE" ==
 if [[ "$BASE" == /screenmic/ ]]; then printf 'redir /screenmic /screenmic/ 308\nhandle_path /screenmic/* {\n  reverse_proxy %s\n}\n' "$UPSTREAM" > Caddy.snippet; else printf '%s {\n%s\n  reverse_proxy %s\n}\n' "$ORIGIN" "$TLS" "$UPSTREAM" > Caddy.snippet; fi
 if [[ "$MODE" == own ]]; then
  if [[ "$TYPE" != domain ]]; then printf '{\n  default_sni %s\n}\n\n' "$ADDRESS" > Caddyfile; cat Caddy.snippet >> Caddyfile; else cp Caddy.snippet Caddyfile; fi
- chmod 644 Caddyfile
+ chmod 644 Caddyfile; cp Caddyfile Caddy.generated
  BIND="${BIND_IP:-0.0.0.0}"
  cat >> compose.yaml <<YML
   caddy:
@@ -319,7 +337,7 @@ YML
  echo "TURN: при необходимости откройте TCP/UDP $TURN_PORT и UDP $TURN_MIN-$TURN_MAX вручную. Доступ к приватным peer-адресам запрещён."
 fi
 # Fail rather than touch another project with an identical name.
-if [[ -n $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT") || -n $(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT") || -n $(docker network ls -q --filter "label=com.docker.compose.project=$PROJECT") ]]; then fail 'Ресурсы Compose с таким именем уже существуют'; fi
+leftovers
 docker compose config -q
 docker compose build app
 printf '%s\n' "$PW" | docker compose run --rm -T --no-deps app python server.py init; unset PW
