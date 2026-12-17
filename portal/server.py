@@ -55,6 +55,12 @@ def date_expiry(value):
 def qr_of(url):
  img=qrcode.make(url,image_factory=qrcode.image.svg.SvgPathImage,box_size=7); buf=io.BytesIO(); img.save(buf)
  return 'data:image/svg+xml;base64,'+base64.b64encode(buf.getvalue()).decode()
+_CA={}
+def ca_info():
+ if not (DATA/'ca.crt').is_file(): return None
+ if not _CA:
+  url=ORIGIN+BASE+'ca.crt'; _CA.update({'url':url,'qr':qr_of(url)})
+ return dict(_CA)
 def status(u): return 'expired' if u['status']=='active' and u['until'] is not None and u['until']<=now() else u['status']
 def public(u): return {k:u[k] for k in ('id','email','role','until','created','last_login','recordings','local_id')}|{'status':status(u)}
 def fail(code,msg): raise APIError(code,msg)
@@ -127,7 +133,7 @@ async def api(r):
  if action=='logout' and r.method=='POST':
   DB.execute('DELETE FROM sessions WHERE token=?',(digest(r.cookies.get(COOKIE,'')),)); resp=web.json_response({}); resp.del_cookie(COOKIE,path=BASE); return resp
  u=user(r,active=action!='me'); uid=u['id']
- if action=='me' and r.method=='GET': result=public(u)|{'minutes':setting('minutes'),'title':setting('title'),'timezone':setting('timezone')}
+ if action=='me' and r.method=='GET': result=public(u)|{'minutes':setting('minutes'),'title':setting('title'),'timezone':setting('timezone'),'ca':ca_info()}
  elif action=='room' and r.method=='POST':
   old=room_for(uid)
   if LEASES.get(uid,{}).get('expires',0)>now(): fail(409,'Завершите активную запись перед сопряжением')
@@ -164,6 +170,13 @@ async def api(r):
    if not (-1<=uses<=10000 and uses!=0 and 0<=days<=3650 and 0<=ttl<=3650): fail(400,'Неверные сроки')
    t=token(); DB.execute('INSERT INTO invites VALUES(?,?,?,?,?)',(digest(t),uses,now()+ttl*86400 if ttl else None,days,now())); url=ORIGIN+BASE+'?register=1#'+t; result={'url':url,'qr':qr_of(url)}
   elif op=='revoke': DB.execute('DELETE FROM invites WHERE token=?',(d['token'],))
+  elif op=='create':
+   e=email(d['email']); validpw(d['password']); days=int(d['days'])
+   if not 0<=days<=3650: fail(400,'Неверный срок')
+   hp=await asyncio.to_thread(password_hash,d['password'])
+   try: DB.execute('INSERT INTO users(email,pw,status,until,created,local_id) VALUES(?,?,?,?,?,?)',(e,hp,'active',expiry(days),now(),secrets.token_hex(16)))
+   except sqlite3.IntegrityError: fail(409,'Email уже зарегистрирован')
+   result={'email':e}
   else:
    target=DB.execute('SELECT * FROM users WHERE id=?',(int(d['id']),)).fetchone()
    if not target or target['role']=='admin': fail(403,'Нельзя изменить администратора здесь')

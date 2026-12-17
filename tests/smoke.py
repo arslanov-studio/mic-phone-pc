@@ -9,6 +9,7 @@ with tempfile.TemporaryDirectory() as tmp:
  env=os.environ|{'DATA_DIR':tmp,'LISTEN_HOST':'127.0.0.1','PUBLIC_ORIGIN':ORIGIN,'PORT':'38491','ADMIN_EMAIL':'admin@example.test'}
  subprocess.run(['python',str(ROOT/'portal/server.py'),'init'],input=password+'\n',text=True,env=env,check=True)
  subprocess.run(['python',str(ROOT/'portal/server.py'),'init'],input='Another-password-2026!\n',text=True,env=env,check=True)
+ (Path(tmp)/'ca.crt').write_text('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n')
  log=open(Path(tmp)/'log','w+');proc=subprocess.Popen(['python',str(ROOT/'portal/server.py')],env=env,stdout=log,stderr=log)
  try:
   for i in range(50):
@@ -36,7 +37,11 @@ with tempfile.TemporaryDirectory() as tmp:
    peak=page.evaluate("""async()=>{const c=new AudioContext();await c.resume();const a=c.createAnalyser();a.fftSize=2048;c.createMediaStreamSource(mix.stream).connect(a);const d=new Float32Array(a.fftSize);let m=0;const t=performance.now();while(performance.now()-t<6000){a.getFloatTimeDomainData(d);for(const v of d)m=Math.max(m,Math.abs(v));await new Promise(r=>setTimeout(r,40))}return m}""");print('Звук телефона в потоке записи, пик:',round(peak,3),flush=True);assert peak>0.02,'звук телефона не попадает в запись'
    with page.expect_download(timeout=15000) as download:page.click('#stop')
    dl=download.value;dl.save_as(str(Path(tmp)/('audio.'+dl.suggested_filename.split('.')[-1])));page.wait_for_function("document.getElementById('recordMessage').textContent.includes('скачивания')");assert page.evaluate('LocalMedia.list().then(x=>x.some(y=>y.size>1000&&y.state==="finished"))'); print('WebRTC + audio record + pause/resume + download: passed',flush=True)
-   page.goto(ORIGIN+'/?admin=1');page.get_by_role('heading',name='Администрирование').wait_for();page.screenshot(path=str(OUT/'admin.png'),full_page=True);page.goto(ORIGIN+'/?register=1');page.get_by_role('heading',name='Регистрация').wait_for();page.screenshot(path=str(OUT/'register.png'),full_page=True)
+   page.get_by_role('button',name='Открыть локально').first.click();page.locator('dialog.modal video').wait_for();page.screenshot(path=str(OUT/'open-local.png'));page.click('dialog.modal button');page.locator('dialog.modal').wait_for(state='detached')
+   page.click('#certLink');page.locator('dialog.modal img.certqr').wait_for();page.screenshot(path=str(OUT/'cert-popup.png'));page.click('dialog.modal button');page.locator('dialog.modal').wait_for(state='detached')
+   assert 'пластиковый звук' in ph.text_content('body') and ph.locator('#comp').count()==1,'подписи телефона'
+   assert page.locator('#pcComp').count()==1,'компрессор ПК'
+   page.goto(ORIGIN+'/?admin=1');page.get_by_role('heading',name='Администрирование').wait_for();page.screenshot(path=str(OUT/'admin.png'),full_page=True);page.fill('#newEmail','made@example.test');page.click('#newGen');page.click('#newCreate');page.get_by_text('Создано. Логин: made@example.test').wait_for();page.wait_for_function("document.body.innerText.includes('made@example.test')");page.screenshot(path=str(OUT/'admin-created.png'),full_page=True);page.locator('tr',has_text='made@example.test').locator('select').select_option('delete');page.wait_for_function("!document.getElementById('users').innerText.includes('made@example.test')");page.goto(ORIGIN+'/?register=1');page.get_by_role('heading',name='Регистрация').wait_for();page.screenshot(path=str(OUT/'register.png'),full_page=True)
    assert not errors,errors
    browser.close()
  finally:
