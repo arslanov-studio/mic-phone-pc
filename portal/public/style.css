@@ -3,3 +3,10 @@
 .compact .preview{display:none}.compact .grid{grid-template-columns:1fr}.compact .grid>aside{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}.compact .grid>section{max-width:none}.compact .grid>section>article:nth-child(2){display:none}
 
 button.wide{width:100%;justify-content:center;margin:0 0 12px}
+
+.savebar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 4px}
+.savebar button.wide{width:auto;flex:0 0 auto;margin:0}
+.saveinfo{display:grid;gap:2px;min-width:0;flex:1 1 220px}
+.saveinfo small{color:var(--muted)}
+.saveinfo .icon{width:14px;height:14px;vertical-align:-2px}
+#start .icon{color:#ff7b7b}
